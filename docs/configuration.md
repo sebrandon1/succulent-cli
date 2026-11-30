@@ -31,7 +31,7 @@ Viper reads `SUCCULENT_` plus the uppercase config key. These are the variables 
 | `SUCCULENT_STRICT_SSH` | `strict_ssh` | `--strict-ssh` | `false` | Enable SSH host key checking on `kubeconfig fetch` |
 | `SUCCULENT_REMOTE_USER` | `remote_user` | `--user` | `root` | SSH user for `kubeconfig fetch` |
 | `SUCCULENT_REMOTE_PATH` | `remote_path` | `--path` | `/root/ocp/auth/kubeconfig` | Remote kubeconfig path |
-| `SUCCULENT_REMOTE_PASSWORD` | — | `--password` | — | SSH password for `kubeconfig fetch` (requires `sshpass`) |
+| `SUCCULENT_REMOTE_PASSWORD` | `remote_password` | `--password` | — | SSH password for `kubeconfig fetch` (requires `sshpass`) |
 | `SUCCULENT_DEFAULT_EMAIL` | `default_email` | — | — | Fallback for `--email` |
 | `SUCCULENT_DEFAULT_OWNER` | `default_owner` | — | — | Fallback for `--owner` |
 | `SUCCULENT_VERBOSE` | `verbose` | `--verbose`, `-v` | `false` | Debug logging to stderr |
