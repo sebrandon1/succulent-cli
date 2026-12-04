@@ -95,16 +95,63 @@ func runAuditedOperationForEnvironment(environment, operation string, parameters
 	return operationErr
 }
 
-var historyLimit int
+const defaultHistoryLimit = 10
+
+var (
+	historyLimit     int
+	historyOperation string
+	historyEnv       string
+	historyResult    string
+	historySince     string
+)
+
+// matchesHistoryFilters reports whether an entry passes all active filters.
+// Filters combine with AND logic; a filter that was not set always matches.
+func matchesHistoryFilters(entry lib.AuditEntry, operation, environment, result string, since time.Time) bool {
+	if operation != "" && !strings.Contains(strings.ToLower(entry.Operation), strings.ToLower(operation)) {
+		return false
+	}
+	if environment != "" && entry.Environment != environment {
+		return false
+	}
+	if result != "" && entry.Result != strings.ToLower(result) {
+		return false
+	}
+	if !since.IsZero() && entry.Timestamp.Before(since) {
+		return false
+	}
+
+	return true
+}
 
 var configHistoryCmd = &cobra.Command{
 	Use:   "history",
 	Short: "Show recent operation audit history",
+	Long: `Show recent operations recorded in the local audit log.
+
+Filters (--operation, --env, --result, --since) are applied after reading the
+log and combine with AND logic. Because entries are read from the end of the
+file first, a filtered page can return fewer rows than --limit even when more
+matching entries exist further back; raise --limit to widen the search.`,
 	Example: `  succulent-cli config history
-  succulent-cli config history --limit 25`,
+  succulent-cli config history --limit 25
+  succulent-cli config history --operation delete --result failure
+  succulent-cli config history --env myenv --since 1h`,
 	RunE: func(_ *cobra.Command, _ []string) error {
 		if historyLimit <= 0 {
 			return fmt.Errorf("--limit must be greater than zero")
+		}
+
+		var since time.Time
+		if historySince != "" {
+			duration, err := time.ParseDuration(historySince)
+			if err != nil {
+				return fmt.Errorf("invalid --since duration %q: use a Go duration such as 1h or 30m", historySince)
+			}
+			if duration <= 0 {
+				return fmt.Errorf("--since must be greater than zero")
+			}
+			since = time.Now().UTC().Add(-duration)
 		}
 
 		auditLog, err := currentAuditLog()
@@ -116,6 +163,15 @@ var configHistoryCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("reading audit history: %w", err)
 		}
+
+		filtered := make([]lib.AuditEntry, 0, len(entries))
+		for _, entry := range entries {
+			if matchesHistoryFilters(entry, historyOperation, historyEnv, strings.ToLower(historyResult), since) {
+				filtered = append(filtered, entry)
+			}
+		}
+		entries = filtered
+
 		if outputFormat == "json" {
 			return printJSON(entries)
 		}
@@ -156,5 +212,9 @@ func formatAuditDetails(entry lib.AuditEntry) string {
 }
 
 func init() {
-	configHistoryCmd.Flags().IntVar(&historyLimit, "limit", 10, "Number of recent audit entries to show")
+	configHistoryCmd.Flags().IntVar(&historyLimit, "limit", 10, "Maximum number of recent audit entries to consider (filters may return fewer)")
+	configHistoryCmd.Flags().StringVar(&historyOperation, "operation", "", "Only show operations whose name contains this substring")
+	configHistoryCmd.Flags().StringVar(&historyEnv, "env", "", "Only show operations for this environment")
+	configHistoryCmd.Flags().StringVar(&historyResult, "result", "", "Only show entries with this result (success or failure)")
+	configHistoryCmd.Flags().StringVar(&historySince, "since", "", "Only show entries newer than this duration ago (for example 1h or 30m)")
 }
