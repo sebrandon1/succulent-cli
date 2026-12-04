@@ -14,6 +14,8 @@ func TestKubeconfigFetchRequiresEnvPlaceholderForMultipleEnvironments(t *testing
 	cleanup := setupTestServer(okHandler)
 	defer cleanup()
 
+	resetFetchFlags(t)
+
 	// setupTestServer sets viper's env directly, which outranks the flag
 	// binding; set the comma-separated target list through viper as well.
 	viper.Set("env", "env-one,env-two")
@@ -48,6 +50,8 @@ func TestKubeconfigFetchWithoutInstallerIP(t *testing.T) {
 </table></body></html>`)
 	})
 	defer cleanup()
+
+	resetFetchFlags(t)
 
 	t.Cleanup(func() {
 		destPath = ""
