@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"go.yaml.in/yaml/v3"
 )
 
 const (
@@ -70,6 +72,57 @@ func validateConfigDurationValue(key, value string) error {
 
 	if d <= 0 {
 		return fmt.Errorf("%s must be greater than 0", key)
+	}
+
+	return nil
+}
+
+// writeConfigKey updates a single key in the config file and preserves every
+// other key already present. Unlike viper.WriteConfigAs it never serializes
+// viper's resolved settings, so defaults, values of flags passed on this one
+// invocation, and secrets supplied through the environment (for example
+// SUCCULENT_REMOTE_PASSWORD) are not written to disk. The file is written with
+// mode 0600 so it cannot expose credentials to other users.
+func writeConfigKey(key string, value any) error {
+	dir := configDir()
+	path := filepath.Join(dir, "config.yaml")
+
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return fmt.Errorf("creating config directory: %w", err)
+	}
+
+	existing := map[string]any{}
+
+	data, err := os.ReadFile(path) // #nosec G304 -- path is under the CLI config directory
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("reading config file: %w", err)
+		}
+	} else {
+		if err := yaml.Unmarshal(data, &existing); err != nil {
+			return fmt.Errorf("parsing config file: %w", err)
+		}
+		// An empty or `null` document decodes to a nil map.
+		if existing == nil {
+			existing = map[string]any{}
+		}
+	}
+
+	existing[key] = value
+
+	updated, err := yaml.Marshal(existing)
+	if err != nil {
+		return fmt.Errorf("encoding config file: %w", err)
+	}
+
+	if err := os.WriteFile(path, updated, 0o600); err != nil {
+		return fmt.Errorf("writing config file: %w", err)
+	}
+
+	// os.WriteFile only applies the mode when it creates the file, so enforce it
+	// for a config file that already existed.
+	if err := os.Chmod(path, 0o600); err != nil {
+		return fmt.Errorf("setting config file permissions: %w", err)
 	}
 
 	return nil
@@ -195,25 +248,20 @@ var configSetCmd = &cobra.Command{
 		}
 
 		// Type coercion for boolean
+		var stored any = value
 		if boolConfigKeys[key] {
 			boolVal, err := strconv.ParseBool(value)
 			if err != nil {
 				return fmt.Errorf("%s must be a boolean (true/false/yes/no/1/0)", key)
 			}
-			viper.Set(key, boolVal)
-		} else {
-			viper.Set(key, value)
+			stored = boolVal
+		}
+
+		if err := writeConfigKey(key, stored); err != nil {
+			return err
 		}
 
 		configPath := filepath.Join(configDir(), "config.yaml")
-
-		if err := os.MkdirAll(configDir(), 0o750); err != nil {
-			return fmt.Errorf("creating config directory: %w", err)
-		}
-
-		if err := viper.WriteConfigAs(configPath); err != nil {
-			return fmt.Errorf("writing config file: %w", err)
-		}
 
 		fmt.Printf("Set %s in %s\n", key, configPath)
 
