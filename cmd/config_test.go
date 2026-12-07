@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 func setupTestConfigDir(t *testing.T) func() {
@@ -27,6 +29,236 @@ func setupTestConfigDir(t *testing.T) func() {
 
 	return func() {
 		os.Setenv("HOME", origHome)
+	}
+}
+
+func TestConfigSet(t *testing.T) {
+	tests := []struct {
+		name  string
+		key   string
+		value string
+		env   map[string]string
+		want  any
+	}{
+		{
+			name:  "string value preserves unrelated keys",
+			key:   "default_email",
+			value: "a@b",
+			want:  "a@b",
+		},
+		{
+			name:  "boolean value is coerced",
+			key:   "verify_ssl",
+			value: "true",
+			want:  true,
+		},
+		{
+			name:  "environment password is not persisted",
+			key:   "default_email",
+			value: "a@b",
+			env:   map[string]string{"SUCCULENT_REMOTE_PASSWORD": "hunter2"},
+			want:  "a@b",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cleanup := setupTestConfigDir(t)
+			defer cleanup()
+
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+
+			configPath := filepath.Join(configDir(), "config.yaml")
+
+			// A pre-existing file with an unrelated key and looser permissions.
+			if err := os.WriteFile(configPath, []byte("unrelated_key: keep-me\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := configSetCmd.RunE(nil, []string{tt.key, tt.value}); err != nil {
+				t.Fatalf("configSetCmd failed: %v", err)
+			}
+
+			data, err := os.ReadFile(configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var got map[string]any
+			if err := yaml.Unmarshal(data, &got); err != nil {
+				t.Fatalf("config file is not valid YAML: %v", err)
+			}
+
+			if got[tt.key] != tt.want {
+				t.Errorf("%s = %v, want %v", tt.key, got[tt.key], tt.want)
+			}
+
+			if got["unrelated_key"] != "keep-me" {
+				t.Errorf("unrelated_key = %v, want keep-me (existing keys must be preserved)", got["unrelated_key"])
+			}
+
+			for _, key := range []string{"remote_password", "quiet", "verbose", "env", "ca_cert", "remote_user", "remote_path"} {
+				if _, ok := got[key]; ok {
+					t.Errorf("config file must not contain unrelated key %q", key)
+				}
+			}
+
+			info, err := os.Stat(configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if perm := info.Mode().Perm(); perm != 0o600 {
+				t.Errorf("config file mode = %o, want 0600", perm)
+			}
+		})
+	}
+}
+
+func TestConfigSetCreatesFile(t *testing.T) {
+	cleanup := setupTestConfigDir(t)
+	defer cleanup()
+
+	if err := configSetCmd.RunE(nil, []string{"url", "https://succulent.example.com"}); err != nil {
+		t.Fatalf("configSetCmd failed on missing file: %v", err)
+	}
+
+	configPath := filepath.Join(configDir(), "config.yaml")
+
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got map[string]any
+	if err := yaml.Unmarshal(data, &got); err != nil {
+		t.Fatalf("config file is not valid YAML: %v", err)
+	}
+
+	if got["url"] != "https://succulent.example.com" {
+		t.Errorf("url = %v, want https://succulent.example.com", got["url"])
+	}
+
+	info, err := os.Stat(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Errorf("config file mode = %o, want 0600", perm)
+	}
+}
+
+func TestConfigSetRejectsInvalidValue(t *testing.T) {
+	tests := []struct {
+		name  string
+		key   string
+		value string
+	}{
+		{"unknown key", "nope", "x"},
+		{"bad boolean", "verify_ssl", "maybe"},
+		{"bad integer", "timeout", "soon"},
+		{"bad duration", "dial_timeout", "10"},
+		{"negative duration", "dial_timeout", "-1s"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cleanup := setupTestConfigDir(t)
+			defer cleanup()
+
+			if err := configSetCmd.RunE(nil, []string{tt.key, tt.value}); err == nil {
+				t.Fatalf("configSetCmd(%q, %q) = nil, want error", tt.key, tt.value)
+			}
+
+			if _, err := os.Stat(filepath.Join(configDir(), "config.yaml")); !os.IsNotExist(err) {
+				t.Errorf("config file must not be written when a value is rejected")
+			}
+		})
+	}
+}
+
+func TestConfigSetHandlesNullConfig(t *testing.T) {
+	for _, content := range []string{"null\n", "~\n", ""} {
+		cleanup := setupTestConfigDir(t)
+
+		configPath := filepath.Join(configDir(), "config.yaml")
+		if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := configSetCmd.RunE(nil, []string{"url", "https://succulent.example.com"}); err != nil {
+			t.Fatalf("configSetCmd failed for config %q: %v", content, err)
+		}
+
+		data, err := os.ReadFile(configPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var got map[string]any
+		if err := yaml.Unmarshal(data, &got); err != nil {
+			t.Fatalf("config file is not valid YAML: %v", err)
+		}
+
+		if got["url"] != "https://succulent.example.com" {
+			t.Errorf("url = %v for config %q, want https://succulent.example.com", got["url"], content)
+		}
+
+		cleanup()
+	}
+}
+
+func TestConfigSetRejectsCorruptConfig(t *testing.T) {
+	cleanup := setupTestConfigDir(t)
+	defer cleanup()
+
+	configPath := filepath.Join(configDir(), "config.yaml")
+
+	const corrupt = "not: [valid: yaml"
+	if err := os.WriteFile(configPath, []byte(corrupt), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	err := configSetCmd.RunE(nil, []string{"url", "https://succulent.example.com"})
+	if err == nil {
+		t.Fatal("Expected error for corrupt config file, got nil")
+	}
+
+	if !strings.Contains(err.Error(), "parsing config file") {
+		t.Errorf("Expected 'parsing config file' error, got: %v", err)
+	}
+
+	// The corrupt file must be left untouched rather than clobbered.
+	data, readErr := os.ReadFile(configPath)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+
+	if string(data) != corrupt {
+		t.Errorf("config file was overwritten: %q", data)
+	}
+}
+
+func TestConfigSetRejectsUnreadableConfig(t *testing.T) {
+	cleanup := setupTestConfigDir(t)
+	defer cleanup()
+
+	// A directory where the config file should be makes the read fail with
+	// something other than ErrNotExist.
+	if err := os.MkdirAll(filepath.Join(configDir(), "config.yaml"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	err := configSetCmd.RunE(nil, []string{"url", "https://succulent.example.com"})
+	if err == nil {
+		t.Fatal("Expected error for unreadable config file, got nil")
+	}
+
+	if !strings.Contains(err.Error(), "reading config file") {
+		t.Errorf("Expected 'reading config file' error, got: %v", err)
 	}
 }
 
