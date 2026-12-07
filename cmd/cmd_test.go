@@ -240,7 +240,8 @@ func TestWatchCommand(t *testing.T) {
 	})
 	defer cleanup()
 
-	rootCmd.SetArgs([]string{"watch", "--env", "testenv", "--max-wait", "1", "--poll-interval", "5"})
+	resetWatchFlags(t)
+	rootCmd.SetArgs([]string{"watch", "--env", "testenv", "--type", "mno", "--max-wait", "1", "--poll-interval", "5"})
 
 	if err := rootCmd.Execute(); err != nil {
 		t.Fatalf("Expected no error, got %v", err)
@@ -547,6 +548,7 @@ func TestWatchCommandTimeout(t *testing.T) {
 	})
 	defer cleanup()
 
+	resetWatchFlags(t)
 	rootCmd.SetArgs([]string{"watch", "--env", "testenv", "--max-wait", "0", "--poll-interval", "5"})
 
 	if err := rootCmd.Execute(); err == nil {

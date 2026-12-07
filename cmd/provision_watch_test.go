@@ -251,15 +251,10 @@ func TestTaskProgressWriter(t *testing.T) {
 }
 
 func TestPlaybookPollInterval(t *testing.T) {
-	previous := provisionPollIntervalSecs
-	t.Cleanup(func() { provisionPollIntervalSecs = previous })
-
-	provisionPollIntervalSecs = 0
-	if got := playbookPollInterval(); got != defaultPlaybookPollInterval {
+	if got := playbookPollInterval(0); got != defaultPlaybookPollInterval {
 		t.Errorf("adaptive polling: got %v, want %v", got, defaultPlaybookPollInterval)
 	}
-	provisionPollIntervalSecs = 7
-	if got := playbookPollInterval(); got != 7*time.Second {
+	if got := playbookPollInterval(7); got != 7*time.Second {
 		t.Errorf("fixed polling: got %v, want 7s", got)
 	}
 }
