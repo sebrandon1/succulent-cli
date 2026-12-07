@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebrandon1/succulent-cli/lib"
 )
@@ -162,6 +163,140 @@ func TestConfigHistoryCommandJSON(t *testing.T) {
 	if len(entries) != 1 || entries[0].Operation != "delete" || entries[0].Environment != "lab1" {
 		t.Fatalf("unexpected entries: %+v", entries)
 	}
+}
+
+// seedHistoryLog writes an audit log with the given entries and points the
+// CLI at it for the duration of the test.
+func seedHistoryLog(t *testing.T, entries []lib.AuditEntry) {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "audit.log")
+	log, err := lib.NewAuditLog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if err := log.Record(entry); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	previousLog := sharedAuditLog
+	sharedAuditLog = nil
+	t.Cleanup(func() { sharedAuditLog = previousLog })
+	t.Setenv("SUCCULENT_AUDIT_LOG", path)
+}
+
+// runHistoryJSON executes `config history` with the given flags and returns
+// the decoded entries from its JSON output. The history flag variables are
+// reset afterwards so later tests in this package see their own values.
+func runHistoryJSON(t *testing.T, args ...string) []lib.AuditEntry {
+	t.Helper()
+
+	historyLimit = defaultHistoryLimit
+	historyOperation = ""
+	historyEnv = ""
+	historyResult = ""
+	historySince = ""
+	t.Cleanup(func() {
+		historyLimit = 0
+		historyOperation = ""
+		historyEnv = ""
+		historyResult = ""
+		historySince = ""
+	})
+
+	stdout := captureCommandStdout(t)
+	rootCmd.SetArgs(append([]string{"config", "history", "--output", "json"}, args...))
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("config history failed: %v", err)
+	}
+
+	var got []lib.AuditEntry
+	if err := json.Unmarshal([]byte(stdout()), &got); err != nil {
+		t.Fatal(err)
+	}
+
+	return got
+}
+
+func TestHistory(t *testing.T) {
+	now := time.Now().UTC()
+	entries := []lib.AuditEntry{
+		{Timestamp: now.Add(-3 * time.Hour), UserID: "alice", Operation: "delete", Environment: "lab1", Result: "failure"},
+		{Timestamp: now.Add(-2 * time.Hour), UserID: "bob", Operation: "ztp provision", Environment: "hub", Result: "success"},
+		{Timestamp: now.Add(-45 * time.Minute), UserID: "alice", Operation: "delete", Environment: "lab1", Result: "success"},
+	}
+
+	tests := []struct {
+		name string
+		args []string
+		want func(entry lib.AuditEntry) bool
+	}{
+		{"filters by operation substring", []string{"--operation", "delete"}, func(e lib.AuditEntry) bool { return e.Operation == "delete" }},
+		{"filters by result", []string{"--result", "failure"}, func(e lib.AuditEntry) bool { return e.Result == "failure" }},
+		{"filters by environment and operation together", []string{"--env", "lab1", "--operation", "delete"}, func(e lib.AuditEntry) bool { return e.Operation == "delete" && e.Environment == "lab1" }},
+		{"filters by since duration", []string{"--since", "1h"}, func(e lib.AuditEntry) bool { return !e.Timestamp.Before(now.Add(-time.Hour)) }},
+		{"filters combine with AND logic", []string{"--operation", "delete", "--result", "success"}, func(e lib.AuditEntry) bool { return e.Operation == "delete" && e.Result == "success" }},
+		{"filter values are case-insensitive", []string{"--operation", "DELETE", "--result", "FAILURE"}, func(e lib.AuditEntry) bool { return e.Operation == "delete" && e.Result == "failure" }},
+		{"no filters show all entries", nil, func(lib.AuditEntry) bool { return true }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			seedHistoryLog(t, entries)
+
+			got := runHistoryJSON(t, tt.args...)
+
+			wantCount := 0
+			for _, entry := range entries {
+				if tt.want(entry) {
+					wantCount++
+				}
+			}
+			if len(got) != wantCount {
+				t.Fatalf("expected %d matching entries (%+v), got %+v", wantCount, entries, got)
+			}
+			for i := range got {
+				if !tt.want(got[i]) {
+					t.Errorf("entry that should not match the filter: %+v", got[i])
+				}
+			}
+		})
+	}
+
+	t.Cleanup(func() {
+		historyLimit = defaultHistoryLimit
+		historyOperation = ""
+		historyEnv = ""
+		historyResult = ""
+		historySince = ""
+	})
+
+	t.Run("invalid since duration is rejected", func(t *testing.T) {
+		seedHistoryLog(t, entries)
+		historyLimit = defaultHistoryLimit
+
+		rootCmd.SetArgs([]string{"config", "history", "--since", "yesterday"})
+		err := rootCmd.Execute()
+		if err == nil {
+			t.Fatal("expected an error for an invalid --since duration")
+		}
+		if !strings.Contains(err.Error(), "invalid --since duration") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("non-positive since duration is rejected", func(t *testing.T) {
+		seedHistoryLog(t, entries)
+		historyLimit = defaultHistoryLimit
+
+		rootCmd.SetArgs([]string{"config", "history", "--since", "0s"})
+		err := rootCmd.Execute()
+		if err == nil {
+			t.Fatal("expected an error for a zero --since duration")
+		}
+	})
 }
 
 func TestConfigHistoryCommandJSONEmpty(t *testing.T) {
