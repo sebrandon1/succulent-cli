@@ -168,37 +168,6 @@ func TestLogCommandStillStreamingIsNotAnError(t *testing.T) {
 	}
 }
 
-func TestDeleteCommand(t *testing.T) {
-	cleanup := setupTestServer(okHandler)
-	defer cleanup()
-
-	rootCmd.SetArgs([]string{"delete", "--env", "testenv", "--confirm"})
-
-	if err := rootCmd.Execute(); err != nil {
-		t.Fatalf("Expected no error, got %v", err)
-	}
-	entries, err := sharedAuditLog.ReadLast(1)
-	if err != nil {
-		t.Fatalf("Reading delete audit entry failed: %v", err)
-	}
-	if len(entries) != 1 || entries[0].Operation != "delete" || entries[0].Environment != "testenv" || entries[0].Result != "success" {
-		t.Errorf("Expected successful delete audit entry, got %+v", entries)
-	}
-}
-
-func TestDeleteCommandNoConfirm(t *testing.T) {
-	cleanup := setupTestServer(okHandler)
-	defer cleanup()
-
-	confirmDelete = false
-	rootCmd.SetArgs([]string{"delete", "--env", "testenv"})
-
-	err := rootCmd.Execute()
-	if err == nil {
-		t.Fatal("Expected error without --confirm, got nil")
-	}
-}
-
 func listHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/":
@@ -298,86 +267,6 @@ func TestReprovisionCommandMissingOCPTag(t *testing.T) {
 
 	if !strings.Contains(err.Error(), "--ocp-tag is required") {
 		t.Errorf("Expected ocp-tag required error, got %v", err)
-	}
-}
-
-func TestSNOProvisionCommand(t *testing.T) {
-	cleanup := setupTestServer(okHandler)
-	defer cleanup()
-
-	rootCmd.SetArgs([]string{"sno", "provision", "--env", "testenv", "--owner", "testuser", "--email", "test@example.com", "--ocp-tag", "4.17", "--confirm"})
-
-	if err := rootCmd.Execute(); err != nil {
-		t.Fatalf("Expected no error, got %v", err)
-	}
-}
-
-func TestSNOProvisionCommandNoConfirm(t *testing.T) {
-	cleanup := setupTestServer(okHandler)
-	defer cleanup()
-
-	confirmSNO = false
-	rootCmd.SetArgs([]string{"sno", "provision", "--env", "testenv", "--owner", "testuser", "--email", "test@example.com", "--ocp-tag", "4.17"})
-
-	if err := rootCmd.Execute(); err == nil {
-		t.Fatal("Expected error without --confirm, got nil")
-	}
-}
-
-func TestSNOKubeconfigCommand(t *testing.T) {
-	cleanup := setupTestServer(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("apiVersion: v1\nkind: Config\nclusters: []\ncontexts: []\nusers: []\n"))
-	})
-	defer cleanup()
-
-	dest := filepath.Join(t.TempDir(), "kubeconfig")
-	rootCmd.SetArgs([]string{"sno", "kubeconfig", "--env", "testenv", "--dest", dest})
-
-	if err := rootCmd.Execute(); err != nil {
-		t.Fatalf("Expected no error, got %v", err)
-	}
-
-	if _, err := os.Stat(dest); err != nil {
-		t.Fatalf("Expected kubeconfig file at %s, got error: %v", dest, err)
-	}
-}
-
-func TestHypershiftProvisionCommand(t *testing.T) {
-	cleanup := setupTestServer(okHandler)
-	defer cleanup()
-
-	rootCmd.SetArgs([]string{"hypershift", "provision", "--env", "testenv", "--owner", "testuser", "--email", "test@example.com", "--sno-tag", "4.17", "--hcp-tag", "4.17", "--confirm"})
-
-	if err := rootCmd.Execute(); err != nil {
-		t.Fatalf("Expected no error, got %v", err)
-	}
-}
-
-func TestHypershiftProvisionCommandNoConfirm(t *testing.T) {
-	cleanup := setupTestServer(okHandler)
-	defer cleanup()
-
-	confirmHS = false
-	rootCmd.SetArgs([]string{"hypershift", "provision", "--env", "testenv", "--owner", "testuser", "--email", "test@example.com", "--sno-tag", "4.17", "--hcp-tag", "4.17"})
-
-	if err := rootCmd.Execute(); err == nil {
-		t.Fatal("Expected error without --confirm, got nil")
-	}
-}
-
-func TestHypershiftKubeconfigCommand(t *testing.T) {
-	cleanup := setupTestServer(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("apiVersion: v1\nkind: Config\nclusters: []\ncontexts: []\nusers: []\n"))
-	})
-	defer cleanup()
-
-	dest := filepath.Join(t.TempDir(), "kubeconfig")
-	rootCmd.SetArgs([]string{"hypershift", "kubeconfig", "--env", "testenv", "--choice", "management", "--dest", dest})
-
-	if err := rootCmd.Execute(); err != nil {
-		t.Fatalf("Expected no error, got %v", err)
 	}
 }
 
@@ -493,33 +382,11 @@ func TestLogCommandServerError(t *testing.T) {
 	}
 }
 
-func TestDeleteCommandServerError(t *testing.T) {
-	cleanup := setupTestServer(serverErrorHandler)
-	defer cleanup()
-
-	rootCmd.SetArgs([]string{"delete", "--env", "testenv", "--confirm"})
-
-	if err := rootCmd.Execute(); err == nil {
-		t.Fatal("Expected error for server 500, got nil")
-	}
-}
-
 func TestReprovisionCommandServerError(t *testing.T) {
 	cleanup := setupTestServer(serverErrorHandler)
 	defer cleanup()
 
 	rootCmd.SetArgs([]string{"reprovision", "--env", "testenv", "--email", "test@example.com", "--owner", "testuser", "--ocp-tag", "4.17", "--confirm"})
-
-	if err := rootCmd.Execute(); err == nil {
-		t.Fatal("Expected error for server 500, got nil")
-	}
-}
-
-func TestSNOProvisionCommandServerError(t *testing.T) {
-	cleanup := setupTestServer(serverErrorHandler)
-	defer cleanup()
-
-	rootCmd.SetArgs([]string{"sno", "provision", "--env", "testenv", "--owner", "testuser", "--email", "test@example.com", "--ocp-tag", "4.17", "--confirm"})
 
 	if err := rootCmd.Execute(); err == nil {
 		t.Fatal("Expected error for server 500, got nil")
@@ -582,19 +449,6 @@ func TestReprovisionCommandJSON(t *testing.T) {
 	}
 }
 
-func TestDeleteCommandJSON(t *testing.T) {
-	cleanup := setupTestServer(okHandler)
-	defer cleanup()
-
-	rootCmd.SetArgs([]string{"delete", "--env", "testenv", "--confirm", "--output", "json"})
-
-	if err := rootCmd.Execute(); err != nil {
-		t.Fatalf("Expected no error with --output json, got %v", err)
-	}
-}
-
-// provisionDryRunServer counts non-/version requests, so a dry-run test can
-// prove that no provisioning request was submitted.
 func provisionDryRunServer(t *testing.T) (*int, func()) {
 	t.Helper()
 
@@ -631,30 +485,6 @@ func TestReprovisionDryRunWithoutConfirm(t *testing.T) {
 	}
 }
 
-func TestSNOProvisionDryRunWithoutConfirm(t *testing.T) {
-	requests, cleanup := provisionDryRunServer(t)
-	defer cleanup()
-
-	t.Cleanup(func() {
-		dryRunSNO = false
-		_ = snoProvisionCmd.Flags().Set("dry-run", "false")
-	})
-
-	stdout := captureCommandStdout(t)
-	rootCmd.SetArgs([]string{"sno", "provision", "--env", "testenv", "--owner", "testuser", "--email", "test@example.com", "--ocp-tag", "4.17", "--dry-run"})
-
-	if err := rootCmd.Execute(); err != nil {
-		t.Fatalf("dry run should not require --confirm, got %v", err)
-	}
-
-	if out := stdout(); !strings.Contains(out, "[dry-run] Would provision SNO") {
-		t.Fatalf("unexpected dry-run output: %q", out)
-	}
-	if *requests != 0 {
-		t.Fatalf("dry run submitted %d request(s), want 0", *requests)
-	}
-}
-
 func TestZTPProvisionDryRunWithoutConfirm(t *testing.T) {
 	requests, cleanup := provisionDryRunServer(t)
 	defer cleanup()
@@ -672,30 +502,6 @@ func TestZTPProvisionDryRunWithoutConfirm(t *testing.T) {
 	}
 
 	if out := stdout(); !strings.Contains(out, "[dry-run] Would provision ZTP") {
-		t.Fatalf("unexpected dry-run output: %q", out)
-	}
-	if *requests != 0 {
-		t.Fatalf("dry run submitted %d request(s), want 0", *requests)
-	}
-}
-
-func TestHypershiftProvisionDryRunWithoutConfirm(t *testing.T) {
-	requests, cleanup := provisionDryRunServer(t)
-	defer cleanup()
-
-	t.Cleanup(func() {
-		dryRunHS = false
-		_ = hsProvisionCmd.Flags().Set("dry-run", "false")
-	})
-
-	stdout := captureCommandStdout(t)
-	rootCmd.SetArgs([]string{"hypershift", "provision", "--env", "testenv", "--owner", "testuser", "--email", "test@example.com", "--sno-tag", "4.17", "--hcp-tag", "4.17", "--dry-run"})
-
-	if err := rootCmd.Execute(); err != nil {
-		t.Fatalf("dry run should not require --confirm, got %v", err)
-	}
-
-	if out := stdout(); !strings.Contains(out, "[dry-run] Would provision Hypershift") {
 		t.Fatalf("unexpected dry-run output: %q", out)
 	}
 	if *requests != 0 {

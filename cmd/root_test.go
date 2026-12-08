@@ -300,6 +300,9 @@ func executeCapturingOutput(t *testing.T, args ...string) (string, error) {
 		rootCmd.SetOut(nil)
 		rootCmd.SetErr(nil)
 		logCmd.SilenceUsage = false
+		// Restore the persistent output flag: a test that passes an invalid
+		// --output must not leak that value into later tests.
+		_ = rootCmd.PersistentFlags().Set("output", "table")
 	})
 
 	err := rootCmd.Execute()
