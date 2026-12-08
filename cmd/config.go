@@ -221,7 +221,10 @@ var configInitCmd = &cobra.Command{
 # dial_timeout: "10s"              # TCP connection-establishment timeout
 # tls_handshake_timeout: "10s"     # TLS handshake timeout
 # cache_ttl: "60s"                 # environment info cache TTL; "0s" disables caching
+# submit_timeout: "10m"            # how long reprovision waits for the server to accept
 # rate_limit: 2                    # outbound requests/second; 0 disables pacing
+# telemetry: false                 # append one JSON line per command
+# telemetry_file: ""               # telemetry destination; empty writes to stderr
 `
 
 		if err := os.WriteFile(path, []byte(defaultConfig), 0o600); err != nil {
