@@ -851,3 +851,55 @@ func TestHTTPStatusError(t *testing.T) {
 		t.Error("IsHTTPStatus matched a nil error")
 	}
 }
+
+type timeoutError struct{}
+
+func (timeoutError) Error() string   { return "i/o timeout" }
+func (timeoutError) Timeout() bool   { return true }
+func (timeoutError) Temporary() bool { return true }
+
+func TestIsTimeoutError(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "nil", err: nil, want: false},
+		{name: "deadline", err: context.DeadlineExceeded, want: true},
+		{name: "os deadline", err: os.ErrDeadlineExceeded, want: true},
+		{name: "wrapped deadline", err: fmt.Errorf("request: %w", context.DeadlineExceeded), want: true},
+		{name: "net timeout", err: timeoutError{}, want: true},
+		{name: "plain error", err: errors.New("boom"), want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := IsTimeoutError(tt.err); got != tt.want {
+				t.Fatalf("IsTimeoutError(%v) = %v, want %v", tt.err, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestIsTimeoutErrorFromHTTPClient(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	client := newTestClient(server.URL)
+	client.HTTPClient.Timeout = 20 * time.Millisecond
+
+	resp, err := client.getRaw(context.Background(), server.URL+"/slow")
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+
+	if err == nil {
+		t.Fatal("expected a timeout from the slow server")
+	}
+
+	if !IsTimeoutError(err) {
+		t.Fatalf("IsTimeoutError(%v) = false, want true for an HTTP client timeout", err)
+	}
+}

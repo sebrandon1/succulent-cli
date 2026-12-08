@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebrandon1/succulent-cli/lib"
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 )
 
 var (
@@ -27,6 +28,10 @@ var (
 	reprovTagDeprecated     string
 	reprovVersionDeprecated string
 )
+
+// defaultSubmitTimeout is how long the CLI waits for /exposecreate to answer.
+// The server blocks until it has started the reprovision, which takes minutes.
+const defaultSubmitTimeout = 10 * time.Minute
 
 var reprovisionCmd = &cobra.Command{
 	Use:   "reprovision",
@@ -69,6 +74,15 @@ When stdin is a TTY, missing --owner, --email, and --ocp-tag are prompted instea
 			return err
 		}
 
+		submitTimeout, err := durationSetting("submit_timeout", defaultSubmitTimeout)
+		if err != nil {
+			return err
+		}
+
+		if submitTimeout <= 0 {
+			return fmt.Errorf("submit_timeout must be greater than 0 (got %s)", submitTimeout)
+		}
+
 		req := lib.ReprovisionRequest{
 			Email:             email,
 			Owner:             owner,
@@ -88,8 +102,10 @@ When stdin is a TTY, missing --owner, --email, and --ocp-tag are prompted instea
 				return fmt.Sprintf("[dry-run] Would reprovision %s", target), nil
 			}
 
-			// Reprovision can take several minutes, use 5-minute timeout.
-			client := sharedClient.WithTimeout(5 * time.Minute)
+			// The server blocks until it has started the reprovision. A client
+			// timeout does not mean the request was rejected: the server may
+			// still be working on it.
+			client := sharedClient.WithTimeout(submitTimeout)
 			if err := runAuditedOperationForEnvironment(target, "reprovision", auditParameters(
 				"owner", owner, "ocp_tag", tag, "release_type", reprovVersion,
 			), func() error {
@@ -97,6 +113,10 @@ When stdin is a TTY, missing --owner, --email, and --ocp-tag are prompted instea
 					return client.Reprovision(cmd.Context(), target, &req)
 				})
 			}); err != nil {
+				if lib.IsTimeoutError(err) {
+					return "", fmt.Errorf("no response from the reprovision request for %s within %s: the server may still be working on it; check with: succulent-cli watch --env %s (or raise --submit-timeout)", target, submitTimeout, target)
+				}
+
 				return "", fmt.Errorf("submitting reprovision request: %w; verify env exists with: succulent-cli list", err)
 			}
 			message := fmt.Sprintf("Reprovision request submitted for %s (OCP %s %s)", target, tag, reprovVersion)
@@ -126,6 +146,9 @@ func init() {
 
 	reprovisionCmd.Flags().BoolVar(&confirmReprovision, "confirm", false, "Confirm reprovisioning (required)")
 	reprovisionCmd.Flags().BoolVar(&dryRunReprovision, "dry-run", false, "Show what would be sent without executing")
+	reprovisionCmd.Flags().Duration("submit-timeout", defaultSubmitTimeout,
+		"How long to wait for the server to accept the request (env: SUCCULENT_SUBMIT_TIMEOUT)")
+	_ = viper.BindPFlag("submit_timeout", reprovisionCmd.Flags().Lookup("submit-timeout"))
 	addProvisionWatchFlags(reprovisionCmd)
 
 	rootCmd.AddCommand(reprovisionCmd)

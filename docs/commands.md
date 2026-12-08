@@ -180,6 +180,9 @@ succulent-cli reprovision --env myenv --email user@example.com --owner myuser --
 | `--kcli-params` | — | Extra kcli parameters (`key:value`) |
 | `--confirm` | `false` | Confirm reprovisioning (required unless `--dry-run`) |
 | `--dry-run` | `false` | Print the request without submitting |
+| `--submit-timeout` | `10m` | How long to wait for the server to accept the request |
+
+The server blocks on `/exposecreate` until it has started the reprovision, which can take several minutes. If `--submit-timeout` elapses the command reports that the request may still be running instead of claiming a failure; raise the timeout or check with `succulent-cli watch --env <name>`.
 
 ## sno provision
 
