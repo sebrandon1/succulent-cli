@@ -26,7 +26,7 @@ var validConfigKeys = []string{
 	"remote_user", "remote_path",
 	"default_email", "default_owner",
 	"timeout", "dial_timeout", "tls_handshake_timeout",
-	"cache_ttl", "telemetry", "telemetry_file",
+	"cache_ttl", "telemetry", "telemetry_file", "submit_timeout",
 }
 
 var boolConfigKeys = map[string]bool{
@@ -46,6 +46,7 @@ var intConfigKeys = map[string]bool{
 var durationConfigKeys = map[string]bool{
 	"dial_timeout":          true,
 	"tls_handshake_timeout": true,
+	"submit_timeout":        true,
 }
 
 // nonNegativeDurationConfigKeys may be zero; cache_ttl uses 0 to disable

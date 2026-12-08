@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"math/big"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -271,6 +272,23 @@ func (c *Client) doRequest(ctx context.Context, newReq func() (*http.Request, er
 	}
 
 	return c.HTTPClient.Do(req)
+}
+
+// IsTimeoutError reports whether err came from an exhausted client timeout or
+// deadline. An HTTP client timeout is a net.Error rather than a wrapped
+// context.DeadlineExceeded, so errors.Is alone is not enough.
+func IsTimeoutError(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) {
+		return true
+	}
+
+	var netErr net.Error
+
+	return errors.As(err, &netErr) && netErr.Timeout()
 }
 
 func (c *Client) doWithRetry(ctx context.Context, newReq func() (*http.Request, error)) (*http.Response, error) {
