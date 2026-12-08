@@ -26,12 +26,13 @@ var validConfigKeys = []string{
 	"remote_user", "remote_path",
 	"default_email", "default_owner",
 	"timeout", "dial_timeout", "tls_handshake_timeout",
-	"cache_ttl",
+	"cache_ttl", "telemetry", "telemetry_file",
 }
 
 var boolConfigKeys = map[string]bool{
 	"verify_ssl": true,
 	"strict_ssh": true,
+	"telemetry":  true,
 }
 
 // intConfigKeys are whole numbers written as strings and read back with

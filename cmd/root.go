@@ -41,6 +41,8 @@ management service.
 Supports cluster info, provisioning (MNO and SNO), log streaming,
 kubeconfig retrieval, and environment deletion.`,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		telemetryCommand = telemetryCommandPath(cmd)
+
 		if err := persistentPreRun(cmd, args); err != nil {
 			return err
 		}
@@ -312,6 +314,8 @@ func initConfig() {
 	viper.SetDefault("dial_timeout", lib.DefaultDialTimeout.String())
 	viper.SetDefault("tls_handshake_timeout", lib.DefaultTLSHandshakeTimeout.String())
 	viper.SetDefault("cache_ttl", defaultCacheTTL.String())
+	viper.SetDefault("telemetry", false)
+	viper.SetDefault("telemetry_file", "")
 
 	_ = viper.ReadInConfig()
 }
@@ -345,6 +349,10 @@ func init() {
 		"Skip checking server API version compatibility")
 	rootCmd.PersistentFlags().BoolVar(&noColor, "no-color", false,
 		"Disable ANSI color in table output (also honors NO_COLOR)")
+	rootCmd.PersistentFlags().Bool("telemetry", false,
+		"Record per-command timing and outcome as JSON Lines (env: SUCCULENT_TELEMETRY)")
+	rootCmd.PersistentFlags().String("telemetry-file", "",
+		"Write telemetry to this file instead of stderr (env: SUCCULENT_TELEMETRY_FILE)")
 
 	_ = viper.BindPFlag("url", rootCmd.PersistentFlags().Lookup("url"))
 	_ = viper.BindPFlag("env", rootCmd.PersistentFlags().Lookup("env"))
@@ -357,6 +365,8 @@ func init() {
 	_ = viper.BindPFlag("dial_timeout", rootCmd.PersistentFlags().Lookup("dial-timeout"))
 	_ = viper.BindPFlag("tls_handshake_timeout", rootCmd.PersistentFlags().Lookup("tls-handshake-timeout"))
 	_ = viper.BindPFlag("cache_ttl", rootCmd.PersistentFlags().Lookup("cache-ttl"))
+	_ = viper.BindPFlag("telemetry", rootCmd.PersistentFlags().Lookup("telemetry"))
+	_ = viper.BindPFlag("telemetry_file", rootCmd.PersistentFlags().Lookup("telemetry-file"))
 
 	rootCmd.AddCommand(getCmd)
 	rootCmd.AddCommand(kubeconfigCmd)
@@ -372,5 +382,7 @@ func init() {
 }
 
 func Execute() error {
-	return cobrautil.Execute(rootCmd)
+	return runWithTelemetry(func() error {
+		return cobrautil.Execute(rootCmd)
+	})
 }
