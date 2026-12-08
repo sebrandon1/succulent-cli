@@ -34,6 +34,8 @@ batch, include `{env}` in `--dest` so each environment writes to a separate file
 | `--tls-handshake-timeout` | `SUCCULENT_TLS_HANDSHAKE_TIMEOUT` | `10s` | TLS handshake timeout |
 | `--cache-ttl` | `SUCCULENT_CACHE_TTL` | `60s` | Environment info cache TTL (duration, e.g. `90s`); `0` disables caching |
 | `--rate-limit` | `SUCCULENT_RATE_LIMIT` | `2` | Sustained outbound request rate in requests/second; `0` disables pacing |
+| `--telemetry` | `SUCCULENT_TELEMETRY` | `false` | Append one telemetry entry per command (stderr by default) |
+| `--telemetry-file` | `SUCCULENT_TELEMETRY_FILE` | — | Write telemetry entries to this file instead of stderr |
 | `--verbose`, `-v` | `SUCCULENT_VERBOSE` | `false` | Debug logging to stderr (method, URL, status, duration) |
 | `--quiet` | `SUCCULENT_QUIET` | `false` | Log errors only. Cannot be combined with `--verbose` |
 | `--no-version-check` | `SUCCULENT_SKIP_VERSION_CHECK` | `false` | Skip the best-effort server API version check |

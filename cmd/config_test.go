@@ -496,3 +496,22 @@ func TestCacheShowCommandEmptyEnvironments(t *testing.T) {
 		t.Fatalf("cacheShowCmd failed on empty environments: %v", err)
 	}
 }
+
+func TestConfigInitTemplateIncludesNewSettings(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	if err := configInitCmd.RunE(configInitCmd, nil); err != nil {
+		t.Fatalf("configInitCmd failed: %v", err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(configDir(), "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, key := range []string{"submit_timeout", "telemetry", "telemetry_file"} {
+		if !strings.Contains(string(data), key) {
+			t.Errorf("Expected the config template to mention %s", key)
+		}
+	}
+}
