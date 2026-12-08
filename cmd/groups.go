@@ -235,7 +235,7 @@ func runForEnvironmentTargets(action func(string) (string, error), singleResult 
 		outcomes = append(outcomes, outcome)
 	}
 
-	if outputFormat == "json" {
+	if outputFormat == outputJSON {
 		if err := printJSON(outcomes); err != nil {
 			return err
 		}

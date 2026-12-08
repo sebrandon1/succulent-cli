@@ -35,7 +35,7 @@ func isTerminal(f *os.File) bool {
 }
 
 func colorEnabled() bool {
-	if noColor || os.Getenv("NO_COLOR") != "" || outputFormat == "json" {
+	if noColor || os.Getenv("NO_COLOR") != "" || outputFormat == outputJSON {
 		return false
 	}
 

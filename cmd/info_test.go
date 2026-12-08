@@ -3,7 +3,6 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -17,32 +16,7 @@ import (
 func captureCommandStderr(t *testing.T) func() string {
 	t.Helper()
 
-	previous := os.Stderr
-
-	read, write, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	os.Stderr = write
-	t.Cleanup(func() {
-		os.Stderr = previous
-		_ = read.Close()
-	})
-
-	return func() string {
-		t.Helper()
-
-		_ = write.Close()
-		os.Stderr = previous
-
-		data, err := io.ReadAll(read)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		return string(data)
-	}
+	return captureFile(t, &os.Stderr)
 }
 
 func resetOutputFormat(t *testing.T) {

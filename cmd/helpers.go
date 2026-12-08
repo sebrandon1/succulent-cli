@@ -46,7 +46,7 @@ func printJSON(data interface{}) error {
 }
 
 func printResult(result CommandResult, format string) error {
-	if format == "json" {
+	if format == outputJSON {
 		return printJSON(result)
 	}
 

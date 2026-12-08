@@ -13,4 +13,6 @@ const (
 	minPollIntervalSecs     = 5
 	ipVersionDual           = "dual"
 	ipVersionIPv6           = "ipv6"
+	outputJSON              = "json"
+	outputTable             = "table"
 )

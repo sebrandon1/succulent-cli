@@ -172,7 +172,7 @@ matching entries exist further back; raise --limit to widen the search.`,
 		}
 		entries = filtered
 
-		if outputFormat == "json" {
+		if outputFormat == outputJSON {
 			return printJSON(entries)
 		}
 
