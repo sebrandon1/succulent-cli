@@ -11,6 +11,7 @@ Guidance for working in this repository.
 ```bash
 make build            # Binary with version from git tags
 make test             # All tests, verbose
+make test-integration # End-to-end tests (build tag `integration`), verbose
 make lint             # golangci-lint
 make vet
 make fmt              # gofmt + goimports
@@ -71,7 +72,8 @@ succulent-cli
 - `FetchKubeconfig` is not a `Client` method; it shells out to `scp`.
 - Config: flag > `SUCCULENT_*` env > `~/.config/succulent-cli/config.yaml` > defaults.
 - `list` caches `ClusterInfo` as JSON (TTL from `--cache-ttl`/`cache_ttl`, default 60s; `0` disables caching). `--output json` switches table commands to JSON; `--filter` / `--sort` apply to `list`.
-- Tests use `httptest.NewServer`.
+- Unit tests use `httptest.NewServer`.
+- `integration/` (build tag `integration`) builds the CLI and drives it against a fake server to check behavior that only shows end to end: request pacing, `list` fan-out concurrency, and `Retry-After` handling. CI runs it in the `integration` job.
 - Version: `-ldflags "-X main.version=$(VERSION)"`.
 - Construct API URLs with `c.endpointURL(...)`, not string concat or `fmt.Sprintf` on `BaseURL`.
 - `--verbose`/`-v` and `--quiet` configure slog on stderr (debug / warn / error). `sharedClient.Logger` is `slog.Default()`. Do not log secrets (CA path, email, form bodies).

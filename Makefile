@@ -17,6 +17,9 @@ lint:
 test:
 	go test ./... -v
 
+test-integration:
+	go test -tags=integration ./integration/... -v
+
 coverage:
 	go test ./... -coverprofile=coverage.out
 	go tool cover -func=coverage.out
