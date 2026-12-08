@@ -15,6 +15,11 @@ import (
 
 var infoplanLinkRegex = regexp.MustCompile(`/infoplan/([a-zA-Z0-9_-]+)`)
 
+// MaxListConcurrency caps the number of environment info fetches in flight at
+// once. The service runs behind a small pool of web workers, so a larger burst
+// can exhaust it and stall the site for everyone.
+const MaxListConcurrency = 10
+
 func (c *Client) ListEnvironments(ctx context.Context) ([]EnvironmentInfo, error) {
 	resp, err := c.getRaw(ctx, c.endpointURL(endpointRoot))
 	if err != nil {
@@ -31,8 +36,8 @@ func (c *Client) ListEnvironments(ctx context.Context) ([]EnvironmentInfo, error
 }
 
 func (c *Client) ListEnvironmentsWithInfo(ctx context.Context, concurrency int, cache *Cache, w io.Writer) ([]EnvironmentDetail, error) {
-	if concurrency < 1 {
-		return nil, fmt.Errorf("concurrency must be at least 1, got %d", concurrency)
+	if concurrency < 1 || concurrency > MaxListConcurrency {
+		return nil, fmt.Errorf("concurrency must be between 1 and %d, got %d", MaxListConcurrency, concurrency)
 	}
 
 	envs, err := c.ListEnvironments(ctx)

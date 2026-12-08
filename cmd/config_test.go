@@ -59,6 +59,12 @@ func TestConfigSet(t *testing.T) {
 			env:   map[string]string{"SUCCULENT_REMOTE_PASSWORD": "hunter2"},
 			want:  "a@b",
 		},
+		{
+			name:  "rate limit accepts a decimal",
+			key:   "rate_limit",
+			value: "0.5",
+			want:  "0.5",
+		},
 	}
 
 	for _, tt := range tests {
@@ -162,6 +168,8 @@ func TestConfigSetRejectsInvalidValue(t *testing.T) {
 		{"bad integer", "timeout", "soon"},
 		{"bad duration", "dial_timeout", "10"},
 		{"negative duration", "dial_timeout", "-1s"},
+		{"bad rate limit", "rate_limit", "fast"},
+		{"negative rate limit", "rate_limit", "-1"},
 	}
 
 	for _, tt := range tests {

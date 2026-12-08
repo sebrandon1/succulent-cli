@@ -33,12 +33,15 @@ batch, include `{env}` in `--dest` so each environment writes to a separate file
 | `--dial-timeout` | `SUCCULENT_DIAL_TIMEOUT` | `10s` | TCP connection-establishment timeout |
 | `--tls-handshake-timeout` | `SUCCULENT_TLS_HANDSHAKE_TIMEOUT` | `10s` | TLS handshake timeout |
 | `--cache-ttl` | `SUCCULENT_CACHE_TTL` | `60s` | Environment info cache TTL (duration, e.g. `90s`); `0` disables caching |
+| `--rate-limit` | `SUCCULENT_RATE_LIMIT` | `2` | Sustained outbound request rate in requests/second; `0` disables pacing |
 | `--verbose`, `-v` | `SUCCULENT_VERBOSE` | `false` | Debug logging to stderr (method, URL, status, duration) |
 | `--quiet` | `SUCCULENT_QUIET` | `false` | Log errors only. Cannot be combined with `--verbose` |
 | `--no-version-check` | `SUCCULENT_SKIP_VERSION_CHECK` | `false` | Skip the best-effort server API version check |
 | `--no-color` | `NO_COLOR` | `false` | Disable ANSI color in table output. Color is also off when stdout is not a TTY. |
 
 `--dial-timeout`, `--tls-handshake-timeout`, and `--cache-ttl` take Go durations with units (`5s`, `2m`); bare numbers such as `10` are rejected. The three timeouts must be greater than zero; `--cache-ttl 0` disables caching.
+
+`--rate-limit` applies to every request the CLI makes, including retries and parallel `list` fetches. It is a token bucket that allows a burst of 3 requests and then paces at the configured rate, so a `list` over many environments no longer floods the service. Values above zero may be fractional (`0.5`); `0` turns pacing off.
 
 ## list
 
@@ -52,7 +55,7 @@ succulent-cli list --no-detail
 |------|---------|-------------|
 | `--no-detail` | `false` | Skip per-environment info fetches |
 | `--no-cache` | `false` | Bypass the info cache (TTL: `--cache-ttl`, default `60s`) |
-| `--concurrency` | `10` | Parallel info fetches; must be at least 1 |
+| `--concurrency` | `3` | Parallel info fetches; must be between 1 and 10 |
 | `--sort` | `name` | `name`, `status`, `group`, or `nodes-up` |
 | `--filter` | — | `key=value` (`name`, `status`, `group`, `owner`). Status is `active`, `partial`, or `empty`. |
 

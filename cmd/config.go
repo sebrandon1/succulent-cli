@@ -26,7 +26,7 @@ var validConfigKeys = []string{
 	"remote_user", "remote_path",
 	"default_email", "default_owner",
 	"timeout", "dial_timeout", "tls_handshake_timeout",
-	"cache_ttl", "telemetry", "telemetry_file", "submit_timeout",
+	"cache_ttl", "telemetry", "telemetry_file", "submit_timeout", "rate_limit",
 }
 
 var boolConfigKeys = map[string]bool{
@@ -55,6 +55,12 @@ var nonNegativeDurationConfigKeys = map[string]bool{
 	"cache_ttl": true,
 }
 
+// floatConfigKeys are decimal numbers read back with viper.GetFloat64.
+// rate_limit uses 0 to disable request pacing.
+var floatConfigKeys = map[string]bool{
+	"rate_limit": true,
+}
+
 // validateConfigDurationValue checks a duration-valued config key before it is
 // written, so a bad value is rejected at `config set` time instead of breaking
 // the next command.
@@ -74,6 +80,21 @@ func validateConfigDurationValue(key, value string) error {
 
 	if d <= 0 {
 		return fmt.Errorf("%s must be greater than 0", key)
+	}
+
+	return nil
+}
+
+// validateConfigFloatValue checks a decimal-valued config key before it is
+// written. Zero is valid where a key uses it as an off switch.
+func validateConfigFloatValue(key, value string) error {
+	f, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	if err != nil {
+		return fmt.Errorf("%s must be a number, for example 2 or 0.5 (got %q)", key, value)
+	}
+
+	if f < 0 {
+		return fmt.Errorf("%s must not be negative; use 0 to disable request pacing", key)
 	}
 
 	return nil
@@ -200,6 +221,7 @@ var configInitCmd = &cobra.Command{
 # dial_timeout: "10s"              # TCP connection-establishment timeout
 # tls_handshake_timeout: "10s"     # TLS handshake timeout
 # cache_ttl: "60s"                 # environment info cache TTL; "0s" disables caching
+# rate_limit: 2                    # outbound requests/second; 0 disables pacing
 `
 
 		if err := os.WriteFile(path, []byte(defaultConfig), 0o600); err != nil {
@@ -245,6 +267,12 @@ var configSetCmd = &cobra.Command{
 
 		if durationConfigKeys[key] || nonNegativeDurationConfigKeys[key] {
 			if err := validateConfigDurationValue(key, value); err != nil {
+				return err
+			}
+		}
+
+		if floatConfigKeys[key] {
+			if err := validateConfigFloatValue(key, value); err != nil {
 				return err
 			}
 		}

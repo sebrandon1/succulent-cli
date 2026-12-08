@@ -74,8 +74,8 @@ func listBasic(ctx context.Context) error {
 }
 
 func listDetailed(ctx context.Context) error {
-	if listConcurrency < 1 {
-		return fmt.Errorf("--concurrency must be at least 1, got %d", listConcurrency)
+	if listConcurrency < 1 || listConcurrency > lib.MaxListConcurrency {
+		return fmt.Errorf("--concurrency must be between 1 and %d, got %d", lib.MaxListConcurrency, listConcurrency)
 	}
 
 	var cache *lib.Cache
@@ -181,7 +181,8 @@ func sortDetails(details []lib.EnvironmentDetail, sortBy string) {
 func init() {
 	listCmd.Flags().BoolVar(&listNoDetail, "no-detail", false, "Skip fetching per-environment info (fast mode)")
 	listCmd.Flags().BoolVar(&listNoCache, "no-cache", false, "Bypass the info cache (TTL: --cache-ttl, default 60s)")
-	listCmd.Flags().IntVar(&listConcurrency, "concurrency", 10, "Number of parallel info fetches")
+	listCmd.Flags().IntVar(&listConcurrency, "concurrency", defaultListConcurrency,
+		fmt.Sprintf("Number of parallel info fetches (1-%d)", lib.MaxListConcurrency))
 	listCmd.Flags().StringVar(&listSortBy, "sort", "name", "Sort by field: name, status, group, nodes-up")
 	listCmd.Flags().StringVar(&listFilter, "filter", "", "Filter by single field: key=value (valid keys: name, status, group, owner; use --output json | jq for complex queries)")
 

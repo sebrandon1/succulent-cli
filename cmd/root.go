@@ -247,11 +247,28 @@ func resolveClientOptions() (lib.ClientOptions, error) {
 		return lib.ClientOptions{}, fmt.Errorf("--tls-handshake-timeout must be greater than 0 (got %s)", handshake)
 	}
 
+	rateLimit, err := resolveRateLimit()
+	if err != nil {
+		return lib.ClientOptions{}, err
+	}
+
 	return lib.ClientOptions{
 		Timeout:             time.Duration(timeout) * time.Second,
 		DialTimeout:         dial,
 		TLSHandshakeTimeout: handshake,
+		RateLimit:           rateLimit,
 	}, nil
+}
+
+// resolveRateLimit reads --rate-limit. Zero disables pacing, which is a
+// meaningful choice; a negative rate is not.
+func resolveRateLimit() (float64, error) {
+	limit := viper.GetFloat64("rate_limit")
+	if limit < 0 {
+		return 0, fmt.Errorf("--rate-limit must be 0 (no pacing) or greater (got %g)", limit)
+	}
+
+	return limit, nil
 }
 
 func skipEnvRequirement(cmd *cobra.Command) bool {
@@ -316,6 +333,7 @@ func initConfig() {
 	viper.SetDefault("cache_ttl", defaultCacheTTL.String())
 	viper.SetDefault("telemetry", false)
 	viper.SetDefault("telemetry_file", "")
+	viper.SetDefault("rate_limit", defaultRateLimit)
 
 	_ = viper.ReadInConfig()
 }
@@ -341,6 +359,8 @@ func init() {
 		"TLS handshake timeout (env: SUCCULENT_TLS_HANDSHAKE_TIMEOUT)")
 	rootCmd.PersistentFlags().Duration("cache-ttl", defaultCacheTTL,
 		"Environment info cache TTL (e.g. 60s); 0 disables caching (env: SUCCULENT_CACHE_TTL)")
+	rootCmd.PersistentFlags().Float64("rate-limit", defaultRateLimit,
+		"Sustained outbound request rate in requests/second; 0 disables pacing (env: SUCCULENT_RATE_LIMIT)")
 	rootCmd.PersistentFlags().BoolP("verbose", "v", false,
 		"Enable debug logging to stderr")
 	rootCmd.PersistentFlags().Bool("quiet", false,
@@ -367,6 +387,7 @@ func init() {
 	_ = viper.BindPFlag("cache_ttl", rootCmd.PersistentFlags().Lookup("cache-ttl"))
 	_ = viper.BindPFlag("telemetry", rootCmd.PersistentFlags().Lookup("telemetry"))
 	_ = viper.BindPFlag("telemetry_file", rootCmd.PersistentFlags().Lookup("telemetry-file"))
+	_ = viper.BindPFlag("rate_limit", rootCmd.PersistentFlags().Lookup("rate-limit"))
 
 	rootCmd.AddCommand(getCmd)
 	rootCmd.AddCommand(kubeconfigCmd)

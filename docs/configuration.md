@@ -42,6 +42,7 @@ Viper reads `SUCCULENT_` plus the uppercase config key. These are the variables 
 | `SUCCULENT_TLS_HANDSHAKE_TIMEOUT` | `tls_handshake_timeout` | `--tls-handshake-timeout` | `10s` | TLS handshake timeout |
 | `SUCCULENT_CACHE_TTL` | `cache_ttl` | `--cache-ttl` | `60s` | Environment info cache TTL; `0` disables caching |
 | `SUCCULENT_SUBMIT_TIMEOUT` | `submit_timeout` | `--submit-timeout` | `10m` | How long `reprovision` waits for the server to accept the request |
+| `SUCCULENT_RATE_LIMIT` | `rate_limit` | `--rate-limit` | `2` | Sustained outbound request rate in requests/second; `0` disables pacing |
 | `SUCCULENT_AUDIT_LOG` | — | — | `~/.config/succulent-cli/audit.log` | Path to the operation audit log |
 
 `--output` is a flag only; it has no environment variable. `--verbose` and `--quiet` are flags/env only; they are not stored by `config set`. They cannot be set together.
@@ -50,13 +51,15 @@ Viper reads `SUCCULENT_` plus the uppercase config key. These are the variables 
 
 `cache_ttl` accepts a Go duration (`30s`, `2m`, `1h`); bare numbers such as `60` are rejected. A TTL of `0` disables cache reads and writes entirely, which is useful for CI; negative TTLs are rejected. `list --no-cache` and `get info --no-cache` bypass the cache for a single run regardless of the TTL.
 
+`rate_limit` is a decimal number of requests per second (`2`, `0.5`). Every request the CLI makes draws from one token bucket with a burst of 3, including retries and the parallel info fetches behind `list`, which keeps the service's web worker pool from being exhausted. A value of `0` disables pacing; negative values are rejected.
+
 The version check uses the server's `/version` JSON endpoint when available. Endpoint failures are ignored so they do not prevent commands from running.
 
 `--no-color` disables ANSI color in `list` and `status` table output. The `NO_COLOR` environment variable (any non-empty value) does the same; it is not a `SUCCULENT_*` variable.
 
 Mutating operations and kubeconfig downloads are appended to `~/.config/succulent-cli/audit.log` as JSON Lines. The file is created with mode `0600`. Set `SUCCULENT_AUDIT_LOG` to use a different path. `succulent-cli config history --limit 25` displays the most recent entries; email addresses and SSH passwords are not recorded. If the file ends in a partially written line, `config history` skips it with a warning instead of failing.
 
-`config set` / `config show` / `config init` cover `url`, `env`, `verify_ssl`, `strict_ssh`, `remote_user`, `remote_path`, `default_email`, `default_owner`, `timeout`, `dial_timeout`, `tls_handshake_timeout`, `cache_ttl`, and `submit_timeout`. Prefer `SUCCULENT_REMOTE_PASSWORD` or `--password` over storing a password in the config file.
+`config set` / `config show` / `config init` cover `url`, `env`, `verify_ssl`, `strict_ssh`, `remote_user`, `remote_path`, `default_email`, `default_owner`, `timeout`, `dial_timeout`, `tls_handshake_timeout`, `cache_ttl`, `submit_timeout`, and `rate_limit`. Prefer `SUCCULENT_REMOTE_PASSWORD` or `--password` over storing a password in the config file.
 
 ## Example Config
 
@@ -75,6 +78,7 @@ timeout: 60
 dial_timeout: "10s"
 tls_handshake_timeout: "10s"
 cache_ttl: "60s"
+rate_limit: 2
 ```
 
 ## Environment Groups
