@@ -54,7 +54,7 @@ func listBasic(ctx context.Context) error {
 		return fmt.Errorf("listing environments: %w", err)
 	}
 
-	if outputFormat == "json" {
+	if outputFormat == outputJSON {
 		return printJSON(envs)
 	}
 
@@ -97,7 +97,7 @@ func listDetailed(ctx context.Context) error {
 
 	sortDetails(details, listSortBy)
 
-	if outputFormat == "json" {
+	if outputFormat == outputJSON {
 		return printJSON(details)
 	}
 

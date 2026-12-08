@@ -33,7 +33,7 @@ Shows cluster information, node states, and overall health in an easy-to-read fo
 			return fmt.Errorf("fetching environment status: %w", err)
 		}
 
-		if outputFormat == "json" {
+		if outputFormat == outputJSON {
 			return printJSON(info)
 		}
 

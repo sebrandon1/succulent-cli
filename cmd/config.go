@@ -361,7 +361,7 @@ var cacheShowCmd = &cobra.Command{
 			return fmt.Errorf("parsing cache file: %w", err)
 		}
 
-		if outputFormat == "json" {
+		if outputFormat == outputJSON {
 			fmt.Println(string(data))
 			return nil
 		}

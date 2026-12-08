@@ -12,6 +12,12 @@ import (
 )
 
 func setupTestServer(handler http.HandlerFunc) func() {
+	return setupTestServerWithVersion(nil, handler)
+}
+
+// setupTestServerWithVersion is setupTestServer with a handler for /version.
+// A nil versionHandler keeps the default 404, which suppresses version checks.
+func setupTestServerWithVersion(versionHandler, handler http.HandlerFunc) func() {
 	auditDir, err := os.MkdirTemp("", "succulent-cli-audit-test-")
 	if err != nil {
 		panic(err)
@@ -22,7 +28,13 @@ func setupTestServer(handler http.HandlerFunc) func() {
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/version" {
-			http.NotFound(w, r)
+			if versionHandler == nil {
+				http.NotFound(w, r)
+				return
+			}
+
+			versionHandler(w, r)
+
 			return
 		}
 		handler(w, r)
@@ -408,6 +420,9 @@ func TestZTPKubeconfigCommand(t *testing.T) {
 }
 
 func TestVersionCommand(t *testing.T) {
+	cleanup := setupTestServer(okHandler)
+	defer cleanup()
+
 	SetVersion("v0.0.1-test")
 	rootCmd.SetArgs([]string{"version"})
 

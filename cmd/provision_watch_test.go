@@ -133,24 +133,41 @@ func TestValidateProvisionWatchFlags(t *testing.T) {
 
 func captureCommandStdout(t *testing.T) func() string {
 	t.Helper()
-	previous := os.Stdout
+
+	return captureFile(t, &os.Stdout)
+}
+
+// captureFile redirects a process output stream and returns a function that
+// restores it and reads everything written to it.
+func captureFile(t *testing.T, target **os.File) func() string {
+	t.Helper()
+
+	previous := *target
+
 	read, write, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	os.Stdout = write
+
+	*target = write
+
 	t.Cleanup(func() {
-		os.Stdout = previous
+		*target = previous
 		_ = read.Close()
 	})
+
 	return func() string {
 		t.Helper()
+
 		_ = write.Close()
-		os.Stdout = previous
+
+		*target = previous
+
 		data, err := io.ReadAll(read)
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		return string(data)
 	}
 }

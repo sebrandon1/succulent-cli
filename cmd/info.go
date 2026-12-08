@@ -41,7 +41,7 @@ var infoCmd = &cobra.Command{
 			}
 		}
 
-		if outputFormat == "table" {
+		if outputFormat == outputTable {
 			return printInfoTable(info)
 		}
 

@@ -118,7 +118,7 @@ func prepareRun() error {
 
 func validateOutputFormat() error {
 	outputFormat = strings.ToLower(strings.TrimSpace(outputFormat))
-	if outputFormat != "table" && outputFormat != "json" {
+	if outputFormat != outputTable && outputFormat != outputJSON {
 		return fmt.Errorf("invalid --output %q: must be table or json", outputFormat)
 	}
 
@@ -327,7 +327,7 @@ func init() {
 		"Enable SSL certificate verification")
 	rootCmd.PersistentFlags().StringVar(&caCertPath, "ca-cert", "",
 		"Path to CA certificate bundle (PEM format)")
-	rootCmd.PersistentFlags().StringVarP(&outputFormat, "output", "o", "table",
+	rootCmd.PersistentFlags().StringVarP(&outputFormat, "output", "o", outputTable,
 		"Output format (json or table)")
 	rootCmd.PersistentFlags().Int("timeout", 60,
 		"HTTP request timeout in seconds (env: SUCCULENT_TIMEOUT)")
