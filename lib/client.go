@@ -19,6 +19,7 @@ import (
 
 	"github.com/sebrandon1/go-toolbox/httpx"
 	"github.com/sebrandon1/go-toolbox/retry"
+	"golang.org/x/time/rate"
 )
 
 const (
@@ -48,6 +49,8 @@ func friendlyHTTPError(statusCode int) string {
 		return "conflict: environment may already be provisioned or in use"
 	case 422:
 		return "invalid parameters: check flag values and required fields"
+	case 429:
+		return "rate limited: the server is busy; retry in a moment"
 	case 500:
 		return "internal server error (" + errHintServerLogs + ")"
 	case 502, 503:
@@ -69,6 +72,22 @@ func (e *HTTPStatusError) Error() string {
 	return friendlyHTTPError(e.StatusCode)
 }
 
+// RateLimitError reports that the server kept refusing requests with HTTP 429
+// after the retries were used up. It is separate from HTTPStatusError because
+// the cause is server load, not a bad request.
+type RateLimitError struct {
+	// RetryAfter is the delay the server asked for, zero when it gave none.
+	RetryAfter time.Duration
+}
+
+func (e *RateLimitError) Error() string {
+	if e.RetryAfter > 0 {
+		return fmt.Sprintf("server is rate limiting requests: wait %s and try again", e.RetryAfter)
+	}
+
+	return "server is rate limiting requests: wait a moment and try again"
+}
+
 // IsHTTPStatus reports whether err wraps an HTTPStatusError with the given code.
 func IsHTTPStatus(err error, code int) bool {
 	var statusErr *HTTPStatusError
@@ -83,6 +102,9 @@ const (
 	DefaultDialTimeout = 10 * time.Second
 	// DefaultTLSHandshakeTimeout bounds the TLS handshake.
 	DefaultTLSHandshakeTimeout = 10 * time.Second
+	// DefaultRateBurst is the number of requests that may be issued back to
+	// back before the rate limiter starts pacing them.
+	DefaultRateBurst = 3
 )
 
 type Client struct {
@@ -94,15 +116,63 @@ type Client struct {
 	Timeout             time.Duration
 	DialTimeout         time.Duration
 	TLSHandshakeTimeout time.Duration
-	Logger              *slog.Logger
+	// RateLimiter paces outbound requests. Nil means no pacing.
+	RateLimiter *rate.Limiter
+	Logger      *slog.Logger
 }
 
-// ClientOptions configures the timeouts of a Client. A zero field takes the
-// package default, so callers can set only the values they care about.
+// ClientOptions configures the timeouts and request pacing of a Client. A zero
+// field takes the package default, so callers can set only the values they
+// care about.
 type ClientOptions struct {
 	Timeout             time.Duration
 	DialTimeout         time.Duration
 	TLSHandshakeTimeout time.Duration
+	// RateLimit is the sustained request rate in requests per second. Zero
+	// disables pacing, which is the default for library callers: the CLI
+	// supplies its own conservative limit.
+	RateLimit float64
+	// RateBurst is how many requests may be issued back to back before pacing
+	// applies. Zero takes DefaultRateBurst.
+	RateBurst int
+}
+
+// rateLimitedTransport waits for a token before every round trip, so requests
+// are paced no matter which Client helper issues them, including retries.
+type rateLimitedTransport struct {
+	base    http.RoundTripper
+	limiter *rate.Limiter
+}
+
+func (t *rateLimitedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := t.limiter.Wait(req.Context()); err != nil {
+		return nil, err
+	}
+
+	return t.base.RoundTrip(req)
+}
+
+// withRateLimit wraps the client's transport and returns the limiter it uses.
+func withRateLimit(httpClient *http.Client, opts ClientOptions) *rate.Limiter {
+	if opts.RateLimit <= 0 {
+		return nil
+	}
+
+	burst := opts.RateBurst
+	if burst <= 0 {
+		burst = DefaultRateBurst
+	}
+
+	limiter := rate.NewLimiter(rate.Limit(opts.RateLimit), burst)
+
+	base := httpClient.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+
+	httpClient.Transport = &rateLimitedTransport{base: base, limiter: limiter}
+
+	return limiter
 }
 
 func NewClient(baseURL string, insecureSkipVerify bool, caCertPath string) (*Client, error) {
@@ -159,15 +229,19 @@ func NewClientWithOptions(baseURL string, insecureSkipVerify bool, caCertPath st
 		TLSConfig:           tlsConfig,
 	}
 
+	httpClient := httpx.NewHTTPClient(httpOpts)
+	limiter := withRateLimit(httpClient, opts)
+
 	return &Client{
 		BaseURL:             baseURL,
 		userAgentVersion:    defaultCLIVersion,
-		HTTPClient:          httpx.NewHTTPClient(httpOpts),
+		HTTPClient:          httpClient,
 		MaxRetries:          3,
 		RetryBaseDelay:      1 * time.Second,
 		Timeout:             opts.Timeout,
 		DialTimeout:         opts.DialTimeout,
 		TLSHandshakeTimeout: opts.TLSHandshakeTimeout,
+		RateLimiter:         limiter,
 	}, nil
 }
 
@@ -188,7 +262,10 @@ func (c *Client) WithTimeout(timeout time.Duration) *Client {
 		Timeout:             timeout,
 		DialTimeout:         c.DialTimeout,
 		TLSHandshakeTimeout: c.TLSHandshakeTimeout,
-		Logger:              c.Logger,
+		// The transport (and therefore the limiter it waits on) is shared
+		// with the original client, so both draw from the same bucket.
+		RateLimiter: c.RateLimiter,
+		Logger:      c.Logger,
 	}
 }
 
@@ -307,11 +384,18 @@ func (c *Client) doWithRetry(ctx context.Context, newReq func() (*http.Request, 
 		retry.WithHTTPMaxDelay(retry.DefaultHTTPMaxDelay),
 		retry.WithRetryMethods(http.MethodGet),
 		retry.WithRetryStatus(func(status int) bool {
-			return status >= http.StatusInternalServerError
+			// 429 means the server is loaded: back off for as long as it asks
+			// instead of adding more traffic.
+			return status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
 		}),
 		retry.WithJitter(c.retryJitter),
 	)
 	if err != nil {
+		var rateErr *httpx.RateLimitError
+		if errors.As(err, &rateErr) {
+			return nil, &RateLimitError{RetryAfter: rateErr.RetryAfter}
+		}
+
 		var httpErr *httpx.HTTPError
 		if errors.As(err, &httpErr) {
 			return nil, fmt.Errorf("server error: status code %d (%s)", httpErr.StatusCode, errHintServerLogs)
@@ -345,7 +429,13 @@ func (c *Client) getRaw(ctx context.Context, requestURL string) (*http.Response,
 		return c.newRequest(ctx, http.MethodGet, requestURL, nil)
 	})
 	if err != nil {
-		err = fmt.Errorf("%w (check --url and --verify-ssl settings)", err)
+		// A rate-limited server is reachable, so the connectivity hint would
+		// only mislead.
+		var rateErr *RateLimitError
+		if !errors.As(err, &rateErr) {
+			err = fmt.Errorf("%w (check --url and --verify-ssl settings)", err)
+		}
+
 		c.logHTTP(http.MethodGet, requestURL, 0, err, time.Since(start))
 
 		return nil, err

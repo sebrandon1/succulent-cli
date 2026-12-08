@@ -428,9 +428,9 @@ func TestListEnvironmentsWithInfoRejectsNonPositiveConcurrency(t *testing.T) {
 
 	client := newTestClient(server.URL)
 
-	for _, concurrency := range []int{0, -1} {
+	for _, concurrency := range []int{0, -1, MaxListConcurrency + 1} {
 		if _, err := client.ListEnvironmentsWithInfo(context.Background(), concurrency, nil, io.Discard); err == nil ||
-			!strings.Contains(err.Error(), "concurrency must be at least 1") {
+			!strings.Contains(err.Error(), "concurrency must be between 1 and 10") {
 			t.Errorf("concurrency %d: error = %v", concurrency, err)
 		}
 	}

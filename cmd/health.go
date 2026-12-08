@@ -48,7 +48,14 @@ and check basic API availability without side effects.`,
 
 		start := time.Now()
 
-		client, err := lib.NewClientWithTimeout(baseURL, !verifySSL, caCert, healthCheckTimeout)
+		opts, err := resolveClientOptions()
+		if err != nil {
+			return err
+		}
+
+		opts.Timeout = healthCheckTimeout
+
+		client, err := lib.NewClientWithOptions(baseURL, !verifySSL, caCert, opts)
 		if err != nil {
 			return fmt.Errorf("failed to create client: %w", err)
 		}

@@ -51,13 +51,13 @@ func TestListCommandRejectsNonPositiveConcurrency(t *testing.T) {
 	_ = listCmd.Flags().Set("no-detail", "false")
 
 	t.Cleanup(func() {
-		listConcurrency = 10
+		listConcurrency = defaultListConcurrency
 		listNoDetail = false
-		_ = listCmd.Flags().Set("concurrency", "10")
+		_ = listCmd.Flags().Set("concurrency", strconv.Itoa(defaultListConcurrency))
 		_ = listCmd.Flags().Set("no-detail", "false")
 	})
 
-	for _, value := range []string{"0", "-1"} {
+	for _, value := range []string{"0", "-1", "11"} {
 		t.Run(value, func(t *testing.T) {
 			rootCmd.SetArgs([]string{"list", "--concurrency", value})
 
@@ -66,7 +66,7 @@ func TestListCommandRejectsNonPositiveConcurrency(t *testing.T) {
 
 			select {
 			case err := <-done:
-				if err == nil || !strings.Contains(err.Error(), "--concurrency must be at least 1") {
+				if err == nil || !strings.Contains(err.Error(), "--concurrency must be between 1 and 10") {
 					t.Fatalf("Execute() error = %v", err)
 				}
 			case <-time.After(5 * time.Second):
