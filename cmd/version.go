@@ -60,11 +60,18 @@ unreachable server prints a warning but does not fail the command.`,
 // built here rather than reusing sharedClient because `version` skips the
 // environment validation that initializes it.
 func fetchServerVersion(ctx context.Context) (string, error) {
-	client, err := lib.NewClientWithTimeout(
+	opts, err := resolveClientOptions()
+	if err != nil {
+		return "", err
+	}
+
+	opts.Timeout = serverVersionCommandTimeout
+
+	client, err := lib.NewClientWithOptions(
 		viper.GetString("url"),
 		!viper.GetBool("verify_ssl"),
 		viper.GetString("ca_cert"),
-		serverVersionCommandTimeout,
+		opts,
 	)
 	if err != nil {
 		return "", fmt.Errorf("creating client: %w", err)
