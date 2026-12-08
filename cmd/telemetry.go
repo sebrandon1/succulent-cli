@@ -82,6 +82,7 @@ func openTelemetryFile(path string) (*os.File, error) {
 		}
 	}
 
+	// #nosec G304 -- the telemetry path is an explicit user-supplied setting
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("opening telemetry file: %w", err)
