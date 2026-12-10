@@ -44,6 +44,7 @@ succulent-cli sno kubeconfig --env myenv
 | [Installation](docs/installation.md) | From source, `go install`, or release binaries |
 | [Configuration](docs/configuration.md) | Config file, environment variables, shell completion |
 | [Command Reference](docs/commands.md) | Flags and defaults for every command |
+| [Provision a Spoke with O-Cloud Manager](docs/how-to-provision-spoke-with-ocloud.md) | Build a hub only, then provision the spoke with `ocloud` |
 
 ## Prerequisites
 
