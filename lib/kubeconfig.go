@@ -97,28 +97,75 @@ func FetchKubeconfigContext(ctx context.Context, ip, user, password, remotePath,
 		return fmt.Errorf("failed to create destination directory: %w", err)
 	}
 
-	cmd := buildSCPCommand(ctx, ip, user, password, remotePath, destPath, strictSSH)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	// Download to a temporary file in the destination directory and rename it
+	// only after the transfer and validation succeed, so a failed scp never
+	// clobbers a working kubeconfig.
+	return withTempFile(destDir, ".kubeconfig-*", func(tmpPath string) error {
+		cmd := buildSCPCommand(ctx, ip, user, password, remotePath, tmpPath, strictSSH)
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
 
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("scp failed: %w", err)
-	}
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("scp failed: %w", err)
+		}
 
-	if err := os.Chmod(destPath, 0o600); err != nil {
-		return fmt.Errorf("failed to set file permissions: %w", err)
-	}
+		if err := os.Chmod(tmpPath, 0o600); err != nil {
+			return fmt.Errorf("failed to set file permissions: %w", err)
+		}
 
-	data, err := os.ReadFile(destPath) // #nosec G304 -- dest path is chosen by the caller after MkdirAll
+		data, err := os.ReadFile(tmpPath) // #nosec G304 -- temp path is created by this process
+		if err != nil {
+			return fmt.Errorf("failed to read downloaded kubeconfig: %w", err)
+		}
+
+		if err := ValidateKubeconfig(data); err != nil {
+			return fmt.Errorf("downloaded kubeconfig is invalid: %w", err)
+		}
+
+		if err := os.Rename(tmpPath, destPath); err != nil {
+			return fmt.Errorf("failed to move kubeconfig into place: %w", err)
+		}
+
+		return nil
+	})
+}
+
+// WriteFileAtomic writes data to path by creating a temporary file in the same
+// directory, applying mode, and renaming it over path. The destination is left
+// untouched if any step fails.
+func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
+	return withTempFile(filepath.Dir(path), ".succulent-*", func(tmpPath string) error {
+		if err := os.WriteFile(tmpPath, data, mode); err != nil {
+			return err
+		}
+
+		// os.WriteFile only applies mode when it creates the file, so enforce it
+		// for a destination that already existed.
+		if err := os.Chmod(tmpPath, mode); err != nil {
+			return err
+		}
+
+		return os.Rename(tmpPath, path)
+	})
+}
+
+// withTempFile creates a temporary file in dir, closes it, and passes its path
+// to fn. The file is removed when fn returns, whether it succeeded or failed.
+func withTempFile(dir, pattern string, fn func(path string) error) error {
+	file, err := os.CreateTemp(dir, pattern)
 	if err != nil {
-		return fmt.Errorf("failed to read downloaded kubeconfig: %w", err)
+		return err
 	}
 
-	if err := ValidateKubeconfig(data); err != nil {
-		return fmt.Errorf("downloaded kubeconfig is invalid: %w", err)
+	tmpPath := file.Name()
+	if err := file.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
 	}
 
-	return nil
+	defer func() { _ = os.Remove(tmpPath) }()
+
+	return fn(tmpPath)
 }
 
 func buildSCPCommand(ctx context.Context, ip, user, password, remotePath, destPath string, strictSSH bool) *exec.Cmd {
