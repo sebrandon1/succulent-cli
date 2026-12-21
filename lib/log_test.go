@@ -54,7 +54,7 @@ func TestStreamLogError(t *testing.T) {
 	}
 }
 
-func TestStreamLogBodyTooLarge(t *testing.T) {
+func TestStreamLogBodyLargerThanResponseLimit(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.Copy(w, oversizedBody())
@@ -64,8 +64,12 @@ func TestStreamLogBodyTooLarge(t *testing.T) {
 	client := newTestClient(server.URL)
 
 	var buf bytes.Buffer
-	err := client.StreamLog(context.Background(), testEnv, &buf)
-	assertTruncated(t, err)
+	if err := client.StreamLog(context.Background(), testEnv, &buf); err != nil {
+		t.Fatalf("StreamLog() error = %v, want a large log to stream", err)
+	}
+	if int64(buf.Len()) != MaxResponseSize+1 {
+		t.Fatalf("StreamLog() wrote %d bytes, want %d", buf.Len(), int64(MaxResponseSize+1))
+	}
 }
 
 func TestFollowLogWritesOnlyNewOutputUntilPlayRecap(t *testing.T) {
@@ -331,5 +335,122 @@ func TestTransientLogErrorMessage(t *testing.T) {
 	inner := errors.New("connection reset")
 	if got := (&transientLogError{err: inner}).Error(); got != inner.Error() {
 		t.Errorf("Error() = %q, want %q", got, inner.Error())
+	}
+}
+
+func TestTailLog(t *testing.T) {
+	const log = "line1\nline2\nline3\nline4\n"
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, log)
+	}))
+	defer server.Close()
+
+	client := newTestClient(server.URL)
+	var buf bytes.Buffer
+
+	offset, err := client.TailLog(context.Background(), testEnv, &buf, 2)
+	if err != nil {
+		t.Fatalf("TailLog() error = %v", err)
+	}
+	if got := buf.String(); got != "line3\nline4\n" {
+		t.Fatalf("TailLog() = %q, want the last two lines", got)
+	}
+	if offset != int64(len(log)) {
+		t.Fatalf("TailLog() offset = %d, want %d", offset, len(log))
+	}
+}
+
+func TestTailLogZeroAndPartialLine(t *testing.T) {
+	const log = "line1\nline2\npartial"
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, log)
+	}))
+	defer server.Close()
+
+	client := newTestClient(server.URL)
+
+	var zero bytes.Buffer
+	if _, err := client.TailLog(context.Background(), testEnv, &zero, 0); err != nil {
+		t.Fatalf("TailLog(0) error = %v", err)
+	}
+	if zero.Len() != 0 {
+		t.Fatalf("TailLog(0) = %q, want no output", zero.String())
+	}
+
+	var tail bytes.Buffer
+	if _, err := client.TailLog(context.Background(), testEnv, &tail, 2); err != nil {
+		t.Fatalf("TailLog(2) error = %v", err)
+	}
+	if got := tail.String(); got != "line2\npartial" {
+		t.Fatalf("TailLog(2) = %q, want the last two lines including the partial", got)
+	}
+}
+
+func TestFollowLogFromSkipsExistingOutput(t *testing.T) {
+	const existing = "line1\nline2\n"
+	responses := []string{
+		existing,
+		existing + "line3\nPLAY RECAP ***\n",
+	}
+
+	requestCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if requestCount >= len(responses) {
+			t.Errorf("unexpected extra log request")
+			return
+		}
+		_, _ = io.WriteString(w, responses[requestCount])
+		requestCount++
+	}))
+	defer server.Close()
+
+	client := newTestClient(server.URL)
+	var buf bytes.Buffer
+	if err := client.FollowLogFrom(context.Background(), testEnv, &buf, time.Millisecond, int64(len(existing))); err != nil {
+		t.Fatalf("FollowLogFrom() error = %v", err)
+	}
+
+	if got := buf.String(); got != "line3\nPLAY RECAP ***\n" {
+		t.Fatalf("FollowLogFrom() = %q, want only output after the offset", got)
+	}
+}
+
+func TestTailLogNegative(t *testing.T) {
+	client := newTestClient("http://127.0.0.1")
+	if _, err := client.TailLog(context.Background(), testEnv, io.Discard, -1); err == nil {
+		t.Fatal("TailLog(-1) error = nil, want an error")
+	}
+}
+
+func TestTailLogFetchError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.NotFound(w, nil)
+	}))
+	defer server.Close()
+
+	client := newTestClient(server.URL)
+	if _, err := client.TailLog(context.Background(), testEnv, io.Discard, 5); err == nil {
+		t.Fatal("TailLog() error = nil, want a fetch error")
+	}
+}
+
+func TestTailLogStillStreaming(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeAndFlush(t, w, "line1\nline2\n")
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	client := newTestClient(server.URL).WithTimeout(100 * time.Millisecond)
+	var buf bytes.Buffer
+
+	_, err := client.TailLog(context.Background(), testEnv, &buf, 1)
+	if !errors.Is(err, ErrLogStillStreaming) {
+		t.Fatalf("TailLog() error = %v, want ErrLogStillStreaming", err)
+	}
+	if got := buf.String(); got != "line2\n" {
+		t.Fatalf("TailLog() = %q, want the last complete line", got)
 	}
 }

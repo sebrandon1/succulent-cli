@@ -564,32 +564,6 @@ func readLimited(r io.Reader, limit int64) ([]byte, error) {
 	return data, nil
 }
 
-// copyLimited streams at most limit bytes to dst and reports an error when src
-// has more. The overflow byte is never written.
-func copyLimited(dst io.Writer, src io.Reader, limit int64) error {
-	written, err := io.Copy(dst, io.LimitReader(src, limit))
-	if err != nil {
-		return err
-	}
-
-	if written < limit {
-		return nil
-	}
-
-	var extra [1]byte
-
-	n, err := src.Read(extra[:])
-	if n > 0 {
-		return errResponseTooLarge(limit)
-	}
-
-	if err != nil && !errors.Is(err, io.EOF) {
-		return err
-	}
-
-	return nil
-}
-
 func errResponseTooLarge(limit int64) error {
 	return fmt.Errorf("response exceeded %s limit %s",
 		humanizeBytes(limit),
