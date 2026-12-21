@@ -67,19 +67,19 @@ var floatConfigKeys = map[string]bool{
 func validateConfigDurationValue(key, value string) error {
 	d, err := time.ParseDuration(strings.TrimSpace(value))
 	if err != nil {
-		return fmt.Errorf("%s must be a duration with units, for example 60s or 2m", key)
+		return usageErrorf("%s must be a duration with units, for example 60s or 2m", key)
 	}
 
 	if nonNegativeDurationConfigKeys[key] {
 		if d < 0 {
-			return fmt.Errorf("%s must not be negative; use 0 to disable caching", key)
+			return usageErrorf("%s must not be negative; use 0 to disable caching", key)
 		}
 
 		return nil
 	}
 
 	if d <= 0 {
-		return fmt.Errorf("%s must be greater than 0", key)
+		return usageErrorf("%s must be greater than 0", key)
 	}
 
 	return nil
@@ -90,11 +90,11 @@ func validateConfigDurationValue(key, value string) error {
 func validateConfigFloatValue(key, value string) error {
 	f, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
 	if err != nil {
-		return fmt.Errorf("%s must be a number, for example 2 or 0.5 (got %q)", key, value)
+		return usageErrorf("%s must be a number, for example 2 or 0.5 (got %q)", key, value)
 	}
 
 	if f < 0 {
-		return fmt.Errorf("%s must not be negative; use 0 to disable request pacing", key)
+		return usageErrorf("%s must not be negative; use 0 to disable request pacing", key)
 	}
 
 	return nil
@@ -258,13 +258,13 @@ var configSetCmd = &cobra.Command{
 			}
 		}
 		if !validKey {
-			return fmt.Errorf("invalid config key '%s'. Valid keys: %s",
+			return usageErrorf("invalid config key '%s'. Valid keys: %s",
 				key, strings.Join(validConfigKeys, ", "))
 		}
 
 		if intConfigKeys[key] {
 			if _, err := strconv.Atoi(value); err != nil {
-				return fmt.Errorf("%s must be a whole number of seconds (got %q)", key, value)
+				return usageErrorf("%s must be a whole number of seconds (got %q)", key, value)
 			}
 		}
 
@@ -285,7 +285,7 @@ var configSetCmd = &cobra.Command{
 		if boolConfigKeys[key] {
 			boolVal, err := strconv.ParseBool(value)
 			if err != nil {
-				return fmt.Errorf("%s must be a boolean (true/false/yes/no/1/0)", key)
+				return usageErrorf("%s must be a boolean (true/false/yes/no/1/0)", key)
 			}
 			stored = boolVal
 		}
@@ -311,7 +311,7 @@ var configEditCmd = &cobra.Command{
 		configPath := filepath.Join(configDir(), "config.yaml")
 
 		if _, err := os.Stat(configPath); os.IsNotExist(err) {
-			return fmt.Errorf("config file does not exist. Run 'succulent-cli config init' first")
+			return usageErrorf("config file does not exist. Run 'succulent-cli config init' first")
 		}
 
 		editor := os.Getenv("EDITOR")

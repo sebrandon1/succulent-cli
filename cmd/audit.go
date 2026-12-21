@@ -139,17 +139,17 @@ matching entries exist further back; raise --limit to widen the search.`,
   succulent-cli config history --env myenv --since 1h`,
 	RunE: func(_ *cobra.Command, _ []string) error {
 		if historyLimit <= 0 {
-			return fmt.Errorf("--limit must be greater than zero")
+			return usageErrorf("--limit must be greater than zero")
 		}
 
 		var since time.Time
 		if historySince != "" {
 			duration, err := time.ParseDuration(historySince)
 			if err != nil {
-				return fmt.Errorf("invalid --since duration %q: use a Go duration such as 1h or 30m", historySince)
+				return usageErrorf("invalid --since duration %q: use a Go duration such as 1h or 30m", historySince)
 			}
 			if duration <= 0 {
-				return fmt.Errorf("--since must be greater than zero")
+				return usageErrorf("--since must be greater than zero")
 			}
 			since = time.Now().UTC().Add(-duration)
 		}

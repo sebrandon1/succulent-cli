@@ -44,8 +44,11 @@ kubeconfig retrieval, and environment deletion.`,
 		telemetryCommand = telemetryCommandPath(cmd)
 
 		if err := persistentPreRun(cmd, args); err != nil {
-			return err
+			applyJSONErrorMode(cmd.Root())
+			return usageError(err)
 		}
+
+		applyJSONErrorMode(cmd.Root())
 
 		// Flags and --env are valid, so any later error is a runtime failure
 		// (API, network, server): print the error without the usage text.
@@ -59,6 +62,8 @@ func persistentPreRun(cmd *cobra.Command, args []string) error {
 	if err := prepareRun(); err != nil {
 		return err
 	}
+
+	jsonErrorMode = outputFormat == outputJSON
 
 	var err error
 	sharedAuditLog, err = lib.NewAuditLog(auditLogPath())
@@ -341,6 +346,13 @@ func initConfig() {
 func init() {
 	cobra.OnInitialize(initConfig)
 
+	rootCmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		jsonErrorMode = outputFormat == outputJSON
+		applyJSONErrorMode(rootCmd)
+
+		return usageError(err)
+	})
+
 	rootCmd.PersistentFlags().StringVar(&succulentURL, "url", lib.DefaultSucculentURL,
 		"Succulent base URL (env: SUCCULENT_URL)")
 	rootCmd.PersistentFlags().StringVar(&envName, "env", "",
@@ -404,6 +416,20 @@ func init() {
 
 func Execute() error {
 	return runWithTelemetry(func() error {
-		return cobrautil.Execute(rootCmd)
+		jsonErrorMode = false
+		rootCmd.SilenceErrors = false
+		rootCmd.SilenceUsage = false
+
+		err := cobrautil.Execute(rootCmd)
+		// cobrautil.Execute attaches a signal context to the root command. It
+		// is canceled when Execute returns, so clear it for tests and embedded
+		// callers that invoke Execute more than once.
+		rootCmd.SetContext(context.TODO())
+
+		if err != nil && jsonErrorMode {
+			printJSONError(err)
+		}
+
+		return err
 	})
 }
