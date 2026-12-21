@@ -40,19 +40,92 @@ For complex filtering, use --output json and pipe to jq:
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := cmd.Context()
 
-		if listNoDetail {
-			return listBasic(ctx)
+		filterKey, filterValue, err := parseListFilter(listFilter)
+		if err != nil {
+			return err
 		}
 
-		return listDetailed(ctx)
+		if err := validateListSort(listSortBy); err != nil {
+			return err
+		}
+
+		if listNoDetail {
+			if filterKey == "status" || filterKey == "owner" {
+				return fmt.Errorf("--filter %s requires environment details; remove --no-detail", filterKey)
+			}
+			if listSortBy == "status" || listSortBy == "nodes-up" {
+				return fmt.Errorf("--sort %s requires environment details; remove --no-detail", listSortBy)
+			}
+
+			return listBasic(ctx, filterKey, filterValue)
+		}
+
+		return listDetailed(ctx, filterKey, filterValue)
 	},
 }
 
-func listBasic(ctx context.Context) error {
+// parseListFilter validates a --filter value before any request is made.
+// An empty filter is valid and returns empty key and value.
+func parseListFilter(filter string) (string, string, error) {
+	if filter == "" {
+		return "", "", nil
+	}
+
+	parts := strings.SplitN(filter, "=", 2)
+	if len(parts) != 2 {
+		return "", "", fmt.Errorf("invalid filter format %q; expected key=value (e.g., status=active)", filter)
+	}
+
+	key := strings.ToLower(parts[0])
+	value := strings.ToLower(parts[1])
+
+	switch key {
+	case "name", "status", "group", "owner":
+		return key, value, nil
+	default:
+		return "", "", fmt.Errorf("unknown filter key %q; valid keys: name, status, group, owner", key)
+	}
+}
+
+func validateListSort(sortBy string) error {
+	switch sortBy {
+	case "name", "status", "group", "nodes-up":
+		return nil
+	default:
+		return fmt.Errorf("invalid --sort %q: must be name, status, group, or nodes-up", sortBy)
+	}
+}
+
+func listBasic(ctx context.Context, filterKey, filterValue string) error {
 	envs, err := sharedClient.ListEnvironments(ctx)
 	if err != nil {
 		return fmt.Errorf("listing environments: %w", err)
 	}
+
+	if filterKey != "" {
+		filtered := make([]lib.EnvironmentInfo, 0, len(envs))
+		for _, env := range envs {
+			field := env.Name
+			if filterKey == "group" {
+				field = env.Group
+			}
+
+			if strings.EqualFold(field, filterValue) {
+				filtered = append(filtered, env)
+			}
+		}
+		envs = filtered
+	}
+
+	sort.Slice(envs, func(i, j int) bool {
+		if listSortBy == "group" {
+			if envs[i].Group != envs[j].Group {
+				return envs[i].Group < envs[j].Group
+			}
+		}
+
+		return envs[i].Name < envs[j].Name
+	})
 
 	if outputFormat == outputJSON {
 		return printJSON(envs)
@@ -73,7 +146,7 @@ func listBasic(ctx context.Context) error {
 	return w.Flush()
 }
 
-func listDetailed(ctx context.Context) error {
+func listDetailed(ctx context.Context, filterKey, filterValue string) error {
 	if listConcurrency < 1 || listConcurrency > lib.MaxListConcurrency {
 		return fmt.Errorf("--concurrency must be between 1 and %d, got %d", lib.MaxListConcurrency, listConcurrency)
 	}
@@ -88,11 +161,8 @@ func listDetailed(ctx context.Context) error {
 		return fmt.Errorf("listing environments: %w", err)
 	}
 
-	if listFilter != "" {
-		details, err = filterDetails(details, listFilter)
-		if err != nil {
-			return err
-		}
+	if filterKey != "" {
+		details = filterDetailsBy(details, filterKey, filterValue)
 	}
 
 	sortDetails(details, listSortBy)
@@ -129,14 +199,15 @@ func listDetailed(ctx context.Context) error {
 }
 
 func filterDetails(details []lib.EnvironmentDetail, filter string) ([]lib.EnvironmentDetail, error) {
-	parts := strings.SplitN(filter, "=", 2)
-	if len(parts) != 2 {
-		return nil, fmt.Errorf("invalid filter format %q; expected key=value (e.g., status=active)", filter)
+	key, value, err := parseListFilter(filter)
+	if err != nil {
+		return nil, err
 	}
 
-	key := strings.ToLower(parts[0])
-	val := strings.ToLower(parts[1])
+	return filterDetailsBy(details, key, value), nil
+}
 
+func filterDetailsBy(details []lib.EnvironmentDetail, key, value string) []lib.EnvironmentDetail {
 	var filtered []lib.EnvironmentDetail
 
 	for _, d := range details {
@@ -151,16 +222,14 @@ func filterDetails(details []lib.EnvironmentDetail, filter string) ([]lib.Enviro
 			fieldVal = d.Group
 		case "owner":
 			fieldVal = d.Owner
-		default:
-			return nil, fmt.Errorf("unknown filter key %q; valid keys: name, status, group, owner", key)
 		}
 
-		if strings.EqualFold(fieldVal, val) {
+		if strings.EqualFold(fieldVal, value) {
 			filtered = append(filtered, d)
 		}
 	}
 
-	return filtered, nil
+	return filtered
 }
 
 func sortDetails(details []lib.EnvironmentDetail, sortBy string) {
