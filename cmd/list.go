@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/sebrandon1/succulent-cli/lib"
 	"github.com/spf13/cobra"
@@ -20,6 +21,8 @@ var (
 	listConcurrency int
 	listSortBy      string
 	listFilter      string
+	listWatch       bool
+	listInterval    time.Duration
 )
 
 var listCmd = &cobra.Command{
@@ -40,19 +43,92 @@ For complex filtering, use --output json and pipe to jq:
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := cmd.Context()
 
-		if listNoDetail {
-			return listBasic(ctx)
+		filterKey, filterValue, err := parseListFilter(listFilter)
+		if err != nil {
+			return err
 		}
 
-		return listDetailed(ctx)
+		if err := validateListSort(listSortBy); err != nil {
+			return err
+		}
+
+		if listNoDetail {
+			if filterKey == "status" || filterKey == "owner" {
+				return fmt.Errorf("--filter %s requires environment details; remove --no-detail", filterKey)
+			}
+			if listSortBy == "status" || listSortBy == "nodes-up" {
+				return fmt.Errorf("--sort %s requires environment details; remove --no-detail", listSortBy)
+			}
+			if listWatch {
+				return fmt.Errorf("--watch requires environment details; remove --no-detail")
+			}
+
+			return listBasic(ctx, filterKey, filterValue)
+		}
+
+		if listWatch {
+			if listInterval <= 0 {
+				return fmt.Errorf("--interval must be greater than zero")
+			}
+
+			return watchEnvironments(ctx, filterKey, filterValue)
+		}
+
+		return listDetailed(ctx, filterKey, filterValue)
 	},
 }
 
-func listBasic(ctx context.Context) error {
+// parseListFilter validates a --filter value before any request is made.
+// An empty filter is valid and returns empty key and value.
+func parseListFilter(filter string) (string, string, error) {
+	if filter == "" {
+		return "", "", nil
+	}
+
+	parts := strings.SplitN(filter, "=", 2)
+	if len(parts) != 2 {
+		return "", "", fmt.Errorf("invalid filter format %q; expected key=value (e.g., status=active)", filter)
+	}
+
+	key := strings.ToLower(parts[0])
+	value := strings.ToLower(parts[1])
+
+	switch key {
+	case "name", "status", "group", "owner":
+		return key, value, nil
+	default:
+		return "", "", fmt.Errorf("unknown filter key %q; valid keys: name, status, group, owner", key)
+	}
+}
+
+func validateListSort(sortBy string) error {
+	switch sortBy {
+	case "name", "status", "group", "nodes-up":
+		return nil
+	default:
+		return fmt.Errorf("invalid --sort %q: must be name, status, group, or nodes-up", sortBy)
+	}
+}
+
+func listBasic(ctx context.Context, filterKey, filterValue string) error {
 	envs, err := sharedClient.ListEnvironments(ctx)
 	if err != nil {
 		return fmt.Errorf("listing environments: %w", err)
 	}
+
+	if filterKey != "" {
+		envs = filterEnvironments(envs, filterKey, filterValue)
+	}
+
+	sort.Slice(envs, func(i, j int) bool {
+		if listSortBy == "group" {
+			if envs[i].Group != envs[j].Group {
+				return envs[i].Group < envs[j].Group
+			}
+		}
+
+		return envs[i].Name < envs[j].Name
+	})
 
 	if outputFormat == outputJSON {
 		return printJSON(envs)
@@ -73,26 +149,68 @@ func listBasic(ctx context.Context) error {
 	return w.Flush()
 }
 
-func listDetailed(ctx context.Context) error {
-	if listConcurrency < 1 || listConcurrency > lib.MaxListConcurrency {
-		return fmt.Errorf("--concurrency must be between 1 and %d, got %d", lib.MaxListConcurrency, listConcurrency)
+func filterEnvironments(envs []lib.EnvironmentInfo, key, value string) []lib.EnvironmentInfo {
+	filtered := make([]lib.EnvironmentInfo, 0, len(envs))
+	for _, env := range envs {
+		field := env.Name
+		if key == "group" {
+			field = env.Group
+		}
+
+		if strings.EqualFold(field, value) {
+			filtered = append(filtered, env)
+		}
 	}
 
+	return filtered
+}
+
+func listDetailsForFilter(ctx context.Context, envs []lib.EnvironmentInfo, filterKey, filterValue string, cache *lib.Cache) ([]lib.EnvironmentDetail, error) {
+	// name and group come from the main page, so filter before the infoplan
+	// fan-out. status and owner need infoplan data and are filtered below.
+	if filterKey == "name" || filterKey == "group" {
+		envs = filterEnvironments(envs, filterKey, filterValue)
+	}
+
+	details, err := sharedClient.ListEnvironmentsWithInfoFor(ctx, envs, listConcurrency, cache, listProgressWriter())
+	if err != nil {
+		return nil, err
+	}
+
+	if filterKey == "status" || filterKey == "owner" {
+		details = filterDetailsBy(details, filterKey, filterValue)
+	}
+
+	return details, nil
+}
+
+func fetchListDetails(ctx context.Context, filterKey, filterValue string) ([]lib.EnvironmentDetail, error) {
 	var cache *lib.Cache
 	if !listNoCache && sharedCache != nil {
 		cache = sharedCache
 	}
 
-	details, err := sharedClient.ListEnvironmentsWithInfo(ctx, listConcurrency, cache, listProgressWriter())
+	envs, err := sharedClient.ListEnvironments(ctx)
 	if err != nil {
-		return fmt.Errorf("listing environments: %w", err)
+		return nil, fmt.Errorf("listing environments: %w", err)
 	}
 
-	if listFilter != "" {
-		details, err = filterDetails(details, listFilter)
-		if err != nil {
-			return err
-		}
+	details, err := listDetailsForFilter(ctx, envs, filterKey, filterValue, cache)
+	if err != nil {
+		return nil, fmt.Errorf("listing environments: %w", err)
+	}
+
+	return details, nil
+}
+
+func listDetailed(ctx context.Context, filterKey, filterValue string) error {
+	if listConcurrency < 1 || listConcurrency > lib.MaxListConcurrency {
+		return fmt.Errorf("--concurrency must be between 1 and %d, got %d", lib.MaxListConcurrency, listConcurrency)
+	}
+
+	details, err := fetchListDetails(ctx, filterKey, filterValue)
+	if err != nil {
+		return err
 	}
 
 	sortDetails(details, listSortBy)
@@ -101,10 +219,21 @@ func listDetailed(ctx context.Context) error {
 		return printJSON(details)
 	}
 
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "NAME\tGROUP\tSTATUS\tNODES\tOWNER\tINSTALLER IP")
+	return renderEnvironmentTable(os.Stdout, details, nil)
+}
+
+// renderEnvironmentTable writes the environment table. A non-nil changed set
+// marks rows that changed since the previous dashboard refresh.
+func renderEnvironmentTable(w io.Writer, details []lib.EnvironmentDetail, changed map[string]bool) error {
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "NAME\tGROUP\tSTATUS\tNODES\tOWNER\tINSTALLER IP")
 
 	for _, d := range details {
+		name := d.Name
+		if changed[d.Name] {
+			name = "*" + name
+		}
+
 		group := d.Group
 		if group == "" {
 			group = "-"
@@ -122,21 +251,22 @@ func listDetailed(ctx context.Context) error {
 
 		nodes := fmt.Sprintf("%d/%d", d.NodesUp, d.NodeCount)
 
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", d.Name, group, colorStatus(d.Status), nodes, owner, ip)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", name, group, colorStatus(d.Status), nodes, owner, ip)
 	}
 
-	return w.Flush()
+	return tw.Flush()
 }
 
 func filterDetails(details []lib.EnvironmentDetail, filter string) ([]lib.EnvironmentDetail, error) {
-	parts := strings.SplitN(filter, "=", 2)
-	if len(parts) != 2 {
-		return nil, fmt.Errorf("invalid filter format %q; expected key=value (e.g., status=active)", filter)
+	key, value, err := parseListFilter(filter)
+	if err != nil {
+		return nil, err
 	}
 
-	key := strings.ToLower(parts[0])
-	val := strings.ToLower(parts[1])
+	return filterDetailsBy(details, key, value), nil
+}
 
+func filterDetailsBy(details []lib.EnvironmentDetail, key, value string) []lib.EnvironmentDetail {
 	var filtered []lib.EnvironmentDetail
 
 	for _, d := range details {
@@ -151,16 +281,14 @@ func filterDetails(details []lib.EnvironmentDetail, filter string) ([]lib.Enviro
 			fieldVal = d.Group
 		case "owner":
 			fieldVal = d.Owner
-		default:
-			return nil, fmt.Errorf("unknown filter key %q; valid keys: name, status, group, owner", key)
 		}
 
-		if strings.EqualFold(fieldVal, val) {
+		if strings.EqualFold(fieldVal, value) {
 			filtered = append(filtered, d)
 		}
 	}
 
-	return filtered, nil
+	return filtered
 }
 
 func sortDetails(details []lib.EnvironmentDetail, sortBy string) {
@@ -185,6 +313,8 @@ func init() {
 		fmt.Sprintf("Number of parallel info fetches (1-%d)", lib.MaxListConcurrency))
 	listCmd.Flags().StringVar(&listSortBy, "sort", "name", "Sort by field: name, status, group, nodes-up")
 	listCmd.Flags().StringVar(&listFilter, "filter", "", "Filter by single field: key=value (valid keys: name, status, group, owner; use --output json | jq for complex queries)")
+	listCmd.Flags().BoolVar(&listWatch, "watch", false, "Live-updating environment dashboard")
+	listCmd.Flags().DurationVar(&listInterval, "interval", 10*time.Second, "Refresh interval for --watch (e.g. 5s, 1m)")
 
 	rootCmd.AddCommand(listCmd)
 }
