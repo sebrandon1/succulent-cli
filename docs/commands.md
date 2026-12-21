@@ -43,6 +43,12 @@ batch, include `{env}` in `--dest` so each environment writes to a separate file
 
 `--dial-timeout`, `--tls-handshake-timeout`, and `--cache-ttl` take Go durations with units (`5s`, `2m`); bare numbers such as `10` are rejected. The three timeouts must be greater than zero; `--cache-ttl 0` disables caching.
 
+With `--output json`, the kubeconfig commands (`sno kubeconfig`, `ztp kubeconfig`,
+`hypershift kubeconfig`, and `kubeconfig fetch`) print a `CommandResult` object
+for a single environment and an array of per-environment results for batch
+targets. Output from `ssh-keygen` and `scp` goes to stderr so stdout stays
+parseable.
+
 `--rate-limit` applies to every request the CLI makes, including retries and parallel `list` fetches. It is a token bucket that allows a burst of 3 requests and then paces at the configured rate, so a `list` over many environments no longer floods the service. Values above zero may be fractional (`0.5`); `0` turns pacing off.
 
 ## list
@@ -155,6 +161,33 @@ reuses nodes that are already up, and a failed playbook leaves them up. With
 2–3 hours), for example `--max-wait 240`. `--poll-interval` sets how often to
 check for the new run (default 15 seconds). The other provision commands keep
 the node-status check.
+
+## up
+
+```bash
+succulent-cli up sno --env myenv --owner user --email user@example.com --ocp-tag 4.17 --confirm
+succulent-cli up ztp --env myenv --owner user --email user@example.com --sno-tag 4.17 --spoke-tag 4.17 --confirm
+succulent-cli up hypershift --env myenv --owner user --email user@example.com --sno-tag 4.17 --hcp-tag 4.17 --confirm
+succulent-cli up mno --env myenv --owner user --email user@example.com --ocp-tag 4.17 --confirm
+```
+
+`up` runs the same provisioning request as `sno provision`, `ztp provision`,
+`hypershift provision`, or `reprovision`, waits for readiness, downloads the
+kubeconfig, and optionally prints the export line:
+
+```bash
+succulent-cli up sno --env myenv --owner user --email user@example.com --ocp-tag 4.17 --confirm --print-export
+# ...
+# export KUBECONFIG=/home/user/Downloads/succulent/myenv/sno-kubeconfig
+```
+
+Common flags: `--dest` (use `{env}` for batch targets), `--no-wait` (submit
+only), `--print-export`, `--max-wait`, `--poll-interval`, and
+`--control-plane-only`. ZTP and Hypershift accept `--kubeconfig-choice`
+(`management`/`spoke` or `management`/`hosted`). All provision flags for the
+chosen type are available, plus `--confirm` and `--dry-run`. With
+`--output json`, the result contains the provision and kubeconfig payloads and
+the export lines.
 
 ## health
 

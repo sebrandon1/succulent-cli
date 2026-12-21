@@ -31,6 +31,7 @@ succulent-cli sno kubeconfig --env myenv
 | `ztp kubeconfig` | Download the ZTP management or spoke kubeconfig |
 | `hypershift provision` | Provision a Hypershift hosted cluster |
 | `hypershift kubeconfig` | Download the Hypershift management or hosted kubeconfig |
+| `up` | Provision, wait, and fetch a kubeconfig in one command (`up sno`, `up ztp`, `up hypershift`, `up mno`) |
 | `kubeconfig fetch` | SCP the kubeconfig from the installer node |
 | `delete` | Delete an environment (requires `--confirm`) |
 | `config` | Config, environment groups, operation history, and cache (`show`, `set`, `edit`, `init`, `path`, `groups`, `history`, `cache`) |
