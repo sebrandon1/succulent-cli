@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sebrandon1/succulent-cli/lib"
+	"github.com/spf13/viper"
 )
 
 func preserveMutationFlagState(t *testing.T) {
@@ -62,10 +63,6 @@ func TestMutationCommandsInvalidateOnlyAfterServerSuccess(t *testing.T) {
 				})
 				t.Setenv("HOME", t.TempDir())
 
-				cache := lib.NewCache(configDir(), time.Minute)
-				cache.SetInfo("testenv", &lib.ClusterInfo{Environment: "testenv", InstallerIP: "192.0.2.10"})
-				cache.SetInfo("otherenv", &lib.ClusterInfo{Environment: "otherenv", InstallerIP: "192.0.2.20"})
-
 				status := http.StatusOK
 				if !success {
 					status = http.StatusInternalServerError
@@ -74,6 +71,10 @@ func TestMutationCommandsInvalidateOnlyAfterServerSuccess(t *testing.T) {
 					w.WriteHeader(status)
 				})
 				defer cleanupServer()
+
+				cache := lib.NewCacheForServer(configDir(), viper.GetString("url"), time.Minute)
+				cache.SetInfo("testenv", &lib.ClusterInfo{Environment: "testenv", InstallerIP: "192.0.2.10"})
+				cache.SetInfo("otherenv", &lib.ClusterInfo{Environment: "otherenv", InstallerIP: "192.0.2.20"})
 
 				rootCmd.SetArgs(command.args)
 				err := rootCmd.Execute()
@@ -127,14 +128,15 @@ func TestMutationCommandDryRunsPreserveCache(t *testing.T) {
 			})
 			t.Setenv("HOME", t.TempDir())
 
-			cache := lib.NewCache(configDir(), time.Minute)
-			cache.SetInfo("testenv", &lib.ClusterInfo{Environment: "testenv"})
 			requests := 0
 			cleanupServer := setupTestServer(func(w http.ResponseWriter, _ *http.Request) {
 				requests++
 				w.WriteHeader(http.StatusOK)
 			})
 			defer cleanupServer()
+
+			cache := lib.NewCacheForServer(configDir(), viper.GetString("url"), time.Minute)
+			cache.SetInfo("testenv", &lib.ClusterInfo{Environment: "testenv"})
 
 			rootCmd.SetArgs(command.args)
 			if err := rootCmd.Execute(); err != nil {
@@ -159,8 +161,6 @@ func TestDeleteInvalidationMakesDetailedReadFetchFreshInfo(t *testing.T) {
 	})
 	t.Setenv("HOME", t.TempDir())
 
-	cache := lib.NewCache(configDir(), time.Minute)
-	cache.SetInfo("testenv", &lib.ClusterInfo{Environment: "testenv", InstallerIP: "192.0.2.10"})
 	infoRequests := 0
 	cleanupServer := setupTestServer(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/infoplan/testenv" {
@@ -171,6 +171,9 @@ func TestDeleteInvalidationMakesDetailedReadFetchFreshInfo(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 	defer cleanupServer()
+
+	cache := lib.NewCacheForServer(configDir(), viper.GetString("url"), time.Minute)
+	cache.SetInfo("testenv", &lib.ClusterInfo{Environment: "testenv", InstallerIP: "192.0.2.10"})
 
 	rootCmd.SetArgs([]string{"delete", "--env", "testenv", "--confirm", "--dry-run=false"})
 	if err := rootCmd.Execute(); err != nil {

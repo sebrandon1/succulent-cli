@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebrandon1/succulent-cli/lib"
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 )
 
 func writeGroupsFile(t *testing.T, contents string) {
@@ -120,13 +121,6 @@ func TestDeleteEnvironmentGroupContinuesAfterFailure(t *testing.T) {
 	dryRunDelete = false
 	t.Setenv("HOME", t.TempDir())
 	writeGroupsFile(t, "groups:\n  staging:\n    - env-one\n    - env-two\n")
-	cache := lib.NewCache(configDir(), time.Minute)
-	cache.SetMultipleInfo(map[string]*lib.ClusterInfo{
-		"env-one":   {Environment: "env-one"},
-		"env-two":   {Environment: "env-two"},
-		"unrelated": {Environment: "unrelated"},
-	})
-
 	requested := make([]string, 0, 2)
 	cleanup := setupTestServer(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
@@ -141,6 +135,13 @@ func TestDeleteEnvironmentGroupContinuesAfterFailure(t *testing.T) {
 	})
 	defer cleanup()
 	defer func() { selectedEnvironments = nil }()
+
+	cache := lib.NewCacheForServer(configDir(), viper.GetString("url"), time.Minute)
+	cache.SetMultipleInfo(map[string]*lib.ClusterInfo{
+		"env-one":   {Environment: "env-one"},
+		"env-two":   {Environment: "env-two"},
+		"unrelated": {Environment: "unrelated"},
+	})
 
 	rootCmd.SetArgs([]string{"delete", "staging", "--confirm", "--dry-run=false"})
 	err := rootCmd.Execute()
