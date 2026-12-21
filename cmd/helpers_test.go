@@ -136,6 +136,34 @@ func TestSaveKubeconfig(t *testing.T) {
 		_ = os.Remove(got)
 	})
 
+	t.Run("replaces an existing file and enforces 0600", func(t *testing.T) {
+		dir := t.TempDir()
+		dest := filepath.Join(dir, "kubeconfig")
+		if err := os.WriteFile(dest, []byte("old"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := saveKubeconfig(validKubeconfig, dest, "myenv", "suffix"); err != nil {
+			t.Fatalf("saveKubeconfig() error = %v", err)
+		}
+
+		info, err := os.Stat(dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Fatalf("mode = %o, want 600", info.Mode().Perm())
+		}
+
+		data, err := os.ReadFile(dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != string(validKubeconfig) {
+			t.Fatalf("content = %q, want new kubeconfig", data)
+		}
+	})
+
 	t.Run("invalid kubeconfig rejected", func(t *testing.T) {
 		dir := t.TempDir()
 		dest := filepath.Join(dir, "bad-kubeconfig")
