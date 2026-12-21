@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -270,5 +271,65 @@ func TestValidateListSort(t *testing.T) {
 
 	if err := validateListSort("bogus"); err == nil {
 		t.Fatal("validateListSort(bogus) error = nil, want error")
+	}
+}
+
+func TestListNameAndGroupFiltersSkipInfoplanFetches(t *testing.T) {
+	for _, filter := range []string{"group=Lab2", "name=env3"} {
+		t.Run(filter, func(t *testing.T) {
+			resetListFlags(t)
+			t.Setenv("HOME", t.TempDir())
+			var infoplanRequests atomic.Int32
+			cleanup := setupTestServer(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/" {
+					_, _ = w.Write([]byte(listFlagTestMainPage))
+					return
+				}
+				if strings.HasPrefix(r.URL.Path, "/infoplan/") {
+					infoplanRequests.Add(1)
+					_, _ = w.Write([]byte("<html><body><table></table></body></html>"))
+					return
+				}
+				http.NotFound(w, r)
+			})
+			defer cleanup()
+
+			stdout, err := runListForTest(t, "--filter", filter, "--output", "json")
+			if err != nil {
+				t.Fatalf("Execute() error = %v", err)
+			}
+			if infoplanRequests.Load() != 1 {
+				t.Fatalf("infoplan requests = %d, want 1", infoplanRequests.Load())
+			}
+			if !strings.Contains(stdout, "env3") || strings.Contains(stdout, "env1") {
+				t.Fatalf("output = %q, want only env3", stdout)
+			}
+		})
+	}
+}
+
+func TestListStatusFilterStillFetchesAllInfoplans(t *testing.T) {
+	resetListFlags(t)
+	t.Setenv("HOME", t.TempDir())
+	var infoplanRequests atomic.Int32
+	cleanup := setupTestServer(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			_, _ = w.Write([]byte(listFlagTestMainPage))
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/infoplan/") {
+			infoplanRequests.Add(1)
+			_, _ = w.Write([]byte("<html><body><table></table></body></html>"))
+			return
+		}
+		http.NotFound(w, r)
+	})
+	defer cleanup()
+
+	if _, err := runListForTest(t, "--filter", "status=empty", "--output", "json"); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if infoplanRequests.Load() != 3 {
+		t.Fatalf("infoplan requests = %d, want 3", infoplanRequests.Load())
 	}
 }

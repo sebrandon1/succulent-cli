@@ -103,18 +103,7 @@ func listBasic(ctx context.Context, filterKey, filterValue string) error {
 	}
 
 	if filterKey != "" {
-		filtered := make([]lib.EnvironmentInfo, 0, len(envs))
-		for _, env := range envs {
-			field := env.Name
-			if filterKey == "group" {
-				field = env.Group
-			}
-
-			if strings.EqualFold(field, filterValue) {
-				filtered = append(filtered, env)
-			}
-		}
-		envs = filtered
+		envs = filterEnvironments(envs, filterKey, filterValue)
 	}
 
 	sort.Slice(envs, func(i, j int) bool {
@@ -146,6 +135,41 @@ func listBasic(ctx context.Context, filterKey, filterValue string) error {
 	return w.Flush()
 }
 
+func filterEnvironments(envs []lib.EnvironmentInfo, key, value string) []lib.EnvironmentInfo {
+	filtered := make([]lib.EnvironmentInfo, 0, len(envs))
+	for _, env := range envs {
+		field := env.Name
+		if key == "group" {
+			field = env.Group
+		}
+
+		if strings.EqualFold(field, value) {
+			filtered = append(filtered, env)
+		}
+	}
+
+	return filtered
+}
+
+func listDetailsForFilter(ctx context.Context, envs []lib.EnvironmentInfo, filterKey, filterValue string, cache *lib.Cache) ([]lib.EnvironmentDetail, error) {
+	// name and group come from the main page, so filter before the infoplan
+	// fan-out. status and owner need infoplan data and are filtered below.
+	if filterKey == "name" || filterKey == "group" {
+		envs = filterEnvironments(envs, filterKey, filterValue)
+	}
+
+	details, err := sharedClient.ListEnvironmentsWithInfoFor(ctx, envs, listConcurrency, cache, listProgressWriter())
+	if err != nil {
+		return nil, err
+	}
+
+	if filterKey == "status" || filterKey == "owner" {
+		details = filterDetailsBy(details, filterKey, filterValue)
+	}
+
+	return details, nil
+}
+
 func listDetailed(ctx context.Context, filterKey, filterValue string) error {
 	if listConcurrency < 1 || listConcurrency > lib.MaxListConcurrency {
 		return fmt.Errorf("--concurrency must be between 1 and %d, got %d", lib.MaxListConcurrency, listConcurrency)
@@ -156,13 +180,14 @@ func listDetailed(ctx context.Context, filterKey, filterValue string) error {
 		cache = sharedCache
 	}
 
-	details, err := sharedClient.ListEnvironmentsWithInfo(ctx, listConcurrency, cache, listProgressWriter())
+	envs, err := sharedClient.ListEnvironments(ctx)
 	if err != nil {
 		return fmt.Errorf("listing environments: %w", err)
 	}
 
-	if filterKey != "" {
-		details = filterDetailsBy(details, filterKey, filterValue)
+	details, err := listDetailsForFilter(ctx, envs, filterKey, filterValue, cache)
+	if err != nil {
+		return fmt.Errorf("listing environments: %w", err)
 	}
 
 	sortDetails(details, listSortBy)

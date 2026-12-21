@@ -66,6 +66,10 @@ succulent-cli list --no-detail
 `nodes-up` require the per-environment info fetch, so combining them with
 `--no-detail` is an error.
 
+`name` and `group` filters are applied to the main-page environment list before
+any `/infoplan` requests, so they only fetch matching environments. `status`
+and `owner` filters need infoplan data and therefore fetch every environment.
+
 On a TTY, `list` colors status `active` (green), `partial` (yellow), and `empty` (gray). JSON output is never colored.
 
 ## status

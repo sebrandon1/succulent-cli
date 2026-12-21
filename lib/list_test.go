@@ -435,3 +435,45 @@ func TestListEnvironmentsWithInfoRejectsNonPositiveConcurrency(t *testing.T) {
 		}
 	}
 }
+
+func TestListEnvironmentsWithInfoForFetchesOnlyGivenEnvironments(t *testing.T) {
+	var env1Requests atomic.Int32
+	var env2Requests atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			_, _ = w.Write([]byte(mockMainPageHTML))
+		case "/infoplan/env1":
+			env1Requests.Add(1)
+			_, _ = w.Write([]byte("<html><body><table></table></body></html>"))
+		case "/infoplan/env2":
+			env2Requests.Add(1)
+			_, _ = w.Write([]byte("<html><body><table></table></body></html>"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client := newTestClient(server.URL)
+	envs, err := client.ListEnvironments(context.Background())
+	if err != nil {
+		t.Fatalf("ListEnvironments() error = %v", err)
+	}
+
+	details, err := client.ListEnvironmentsWithInfoFor(context.Background(), envs[1:2], 2, nil, io.Discard)
+	if err != nil {
+		t.Fatalf("ListEnvironmentsWithInfoFor() error = %v", err)
+	}
+
+	if len(details) != 1 || details[0].Name != "env2" {
+		t.Fatalf("details = %+v, want only env2", details)
+	}
+	if env1Requests.Load() != 0 {
+		t.Fatalf("env1 infoplan requests = %d, want 0", env1Requests.Load())
+	}
+	if env2Requests.Load() != 1 {
+		t.Fatalf("env2 infoplan requests = %d, want 1", env2Requests.Load())
+	}
+}
