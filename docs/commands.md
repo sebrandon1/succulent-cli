@@ -162,6 +162,33 @@ reuses nodes that are already up, and a failed playbook leaves them up. With
 check for the new run (default 15 seconds). The other provision commands keep
 the node-status check.
 
+## up
+
+```bash
+succulent-cli up sno --env myenv --owner user --email user@example.com --ocp-tag 4.17 --confirm
+succulent-cli up ztp --env myenv --owner user --email user@example.com --sno-tag 4.17 --spoke-tag 4.17 --confirm
+succulent-cli up hypershift --env myenv --owner user --email user@example.com --sno-tag 4.17 --hcp-tag 4.17 --confirm
+succulent-cli up mno --env myenv --owner user --email user@example.com --ocp-tag 4.17 --confirm
+```
+
+`up` runs the same provisioning request as `sno provision`, `ztp provision`,
+`hypershift provision`, or `reprovision`, waits for readiness, downloads the
+kubeconfig, and optionally prints the export line:
+
+```bash
+succulent-cli up sno --env myenv --owner user --email user@example.com --ocp-tag 4.17 --confirm --print-export
+# ...
+# export KUBECONFIG=/home/user/Downloads/succulent/myenv/sno-kubeconfig
+```
+
+Common flags: `--dest` (use `{env}` for batch targets), `--no-wait` (submit
+only), `--print-export`, `--max-wait`, `--poll-interval`, and
+`--control-plane-only`. ZTP and Hypershift accept `--kubeconfig-choice`
+(`management`/`spoke` or `management`/`hosted`). All provision flags for the
+chosen type are available, plus `--confirm` and `--dry-run`. With
+`--output json`, the result contains the provision and kubeconfig payloads and
+the export lines.
+
 ## health
 
 ```bash

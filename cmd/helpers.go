@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"log/slog"
 	"net/url"
 	"os"
@@ -41,8 +42,20 @@ type CommandResult struct {
 	Message     string `json:"message"`
 }
 
+// commandOutput overrides where command results are written. Nil means
+// os.Stdout; the up command swaps in a buffer while composing output.
+var commandOutput io.Writer
+
+func outputWriter() io.Writer {
+	if commandOutput != nil {
+		return commandOutput
+	}
+
+	return os.Stdout
+}
+
 func printJSON(data interface{}) error {
-	return cliout.PrintJSON(os.Stdout, data)
+	return cliout.PrintJSON(outputWriter(), data)
 }
 
 func printResult(result CommandResult, format string) error {
@@ -50,7 +63,7 @@ func printResult(result CommandResult, format string) error {
 		return printJSON(result)
 	}
 
-	fmt.Println(result.Message)
+	fmt.Fprintln(outputWriter(), result.Message)
 
 	return nil
 }
@@ -156,13 +169,13 @@ func defaultDestPath(env, suffix string) (string, error) {
 }
 
 func printDryRun(action, env string, data url.Values) {
-	fmt.Printf("[dry-run] Would %s environment: %s\n", action, env)
+	fmt.Fprintf(outputWriter(), "[dry-run] Would %s environment: %s\n", action, env)
 
 	if len(data) == 0 {
 		return
 	}
 
-	fmt.Println("[dry-run] Form data:")
+	fmt.Fprintln(outputWriter(), "[dry-run] Form data:")
 
 	keys := make([]string, 0, len(data))
 	for k := range data {
@@ -172,7 +185,7 @@ func printDryRun(action, env string, data url.Values) {
 	sort.Strings(keys)
 
 	for _, k := range keys {
-		fmt.Printf("  %s = %s\n", k, data.Get(k))
+		fmt.Fprintf(outputWriter(), "  %s = %s\n", k, data.Get(k))
 	}
 }
 

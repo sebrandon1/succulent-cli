@@ -165,7 +165,9 @@ func supportsEnvironmentGroups(cmd *cobra.Command) bool {
 		"succulent-cli sno provision", "succulent-cli sno kubeconfig",
 		"succulent-cli ztp provision", "succulent-cli ztp kubeconfig",
 		"succulent-cli hypershift provision", "succulent-cli hypershift kubeconfig",
-		"succulent-cli kubeconfig fetch":
+		"succulent-cli kubeconfig fetch",
+		"succulent-cli up sno", "succulent-cli up ztp",
+		"succulent-cli up hypershift", "succulent-cli up mno":
 		return true
 	default:
 		return false
@@ -245,7 +247,7 @@ func runForEnvironmentTargets(action func(string) (string, error), singleResult 
 			if outcome.Status == "failed" {
 				mark = "✗"
 			}
-			fmt.Printf("%s %s: %s\n", mark, outcome.Environment, outcome.Message)
+			fmt.Fprintf(outputWriter(), "%s %s: %s\n", mark, outcome.Environment, outcome.Message)
 		}
 	}
 	if failures > 0 {
