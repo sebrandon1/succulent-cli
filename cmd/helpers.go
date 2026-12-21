@@ -55,6 +55,12 @@ func printResult(result CommandResult, format string) error {
 	return nil
 }
 
+// printKubeconfigResult is the single-environment result callback shared by
+// the kubeconfig commands.
+func printKubeconfigResult(environment, message string) error {
+	return printResult(CommandResult{Status: "success", Environment: environment, Message: message}, outputFormat)
+}
+
 const (
 	errOwnerRequired  = "--owner is required (or set default_owner in config); try: succulent-cli config init"
 	errEmailRequired  = "--email is required (or set default_email in config); try: succulent-cli config init"
@@ -77,16 +83,16 @@ func resolveOwnerEmail(owner, email string) (string, string, error) {
 
 	owner, err = promptIfEmpty(owner, errOwnerRequired, promptOwner)
 	if err != nil {
-		return "", "", err
+		return "", "", usageError(err)
 	}
 
 	email, err = promptIfEmpty(email, errEmailRequired, promptEmail)
 	if err != nil {
-		return "", "", err
+		return "", "", usageError(err)
 	}
 
 	if !strings.Contains(email, "@") {
-		return "", "", fmt.Errorf("invalid email %q: must contain @ (e.g., user@example.com)", email)
+		return "", "", usageErrorf("invalid email %q: must contain @ (e.g., user@example.com)", email)
 	}
 
 	return owner, email, nil
@@ -97,7 +103,7 @@ func resolveOCPTag(tag string) (string, error) {
 
 	tag, err = promptIfEmpty(tag, fmt.Sprintf(errOCPTagRequired, "--ocp-tag"), promptOCPTag)
 	if err != nil {
-		return "", err
+		return "", usageError(err)
 	}
 
 	if err := validateOCPTag(tag, "--ocp-tag"); err != nil {
@@ -109,7 +115,7 @@ func resolveOCPTag(tag string) (string, error) {
 
 func validateNumericFlag(value, flagName string) error {
 	if _, err := strconv.Atoi(value); err != nil {
-		return fmt.Errorf("--%s must be a number, got %q", flagName, value)
+		return usageErrorf("--%s must be a number, got %q", flagName, value)
 	}
 
 	return nil
@@ -176,7 +182,7 @@ func validateOCPTag(tag, flagName string) error {
 	}
 
 	if !validOCPTag.MatchString(tag) {
-		return fmt.Errorf("invalid %s %q: expected format like 4.17, 5.0, or 4.17.0-0.nightly-2026-05-20-123456", flagName, tag)
+		return usageErrorf("invalid %s %q: expected format like 4.17, 5.0, or 4.17.0-0.nightly-2026-05-20-123456", flagName, tag)
 	}
 
 	return nil

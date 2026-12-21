@@ -58,7 +58,7 @@ When stdin is a TTY, missing --owner and --email are prompted instead of failing
   succulent-cli ztp provision --env myenv --owner myuser --email user@example.com --sno-tag 4.17 --spoke-tag 4.17 --type mno --ipv6 --spoke-ipv dual --confirm`,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		if !dryRunZTP && !confirmZTP {
-			return fmt.Errorf("--confirm is required to provision a ZTP cluster (use --dry-run to preview)")
+			return usageErrorf("--confirm is required to provision a ZTP cluster (use --dry-run to preview)")
 		}
 		if err := validateProvisionWatchFlags(dryRunZTP); err != nil {
 			return err
@@ -171,10 +171,7 @@ var ztpKubeconfigCmd = &cobra.Command{
 			}
 			warnIfNoProvisionedNodes(cmd.Context(), target, os.Stderr)
 			return fmt.Sprintf("ZTP %s kubeconfig saved to: %s", ztpKCChoice, dest), nil
-		}, func(_ string, message string) error {
-			fmt.Println(message)
-			return nil
-		}, false)
+		}, printKubeconfigResult, false)
 	},
 }
 
@@ -183,10 +180,10 @@ var ztpKubeconfigCmd = &cobra.Command{
 func validateZTPIPVersions(cmd *cobra.Command, ipv6 bool, hubIPv, spokeIPv string) error {
 	for _, v := range []struct{ value, flag string }{{hubIPv, "hub-ipv"}, {spokeIPv, "spoke-ipv"}} {
 		if v.value != ipVersionDual && v.value != ipVersionIPv6 {
-			return fmt.Errorf("--%s must be dual or ipv6, got %q", v.flag, v.value)
+			return usageErrorf("--%s must be dual or ipv6, got %q", v.flag, v.value)
 		}
 		if !ipv6 && cmd.Flags().Changed(v.flag) {
-			return fmt.Errorf("--%s requires --ipv6", v.flag)
+			return usageErrorf("--%s requires --ipv6", v.flag)
 		}
 	}
 	return nil

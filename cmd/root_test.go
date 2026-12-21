@@ -295,6 +295,9 @@ func executeCapturingOutput(t *testing.T, args ...string) (string, error) {
 	var out bytes.Buffer
 	rootCmd.SetOut(&out)
 	rootCmd.SetErr(&out)
+	// Reset the output flag before the run as well as after it: a previous
+	// test may have left --output json set, which would suppress text errors.
+	_ = rootCmd.PersistentFlags().Set("output", "table")
 	rootCmd.SetArgs(args)
 	t.Cleanup(func() {
 		rootCmd.SetOut(nil)

@@ -47,7 +47,7 @@ When stdin is a TTY, missing --owner and --email are prompted instead of failing
   succulent-cli hypershift provision --env myenv --owner myuser --email user@example.com --sno-tag 4.16 --hcp-full-tag 4.15.0-rc.1 --vm-workers 2 --confirm`,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		if !dryRunHS && !confirmHS {
-			return fmt.Errorf("--confirm is required to provision a Hypershift cluster (use --dry-run to preview)")
+			return usageErrorf("--confirm is required to provision a Hypershift cluster (use --dry-run to preview)")
 		}
 		if err := validateProvisionWatchFlags(dryRunHS); err != nil {
 			return err
@@ -137,10 +137,7 @@ var hsKubeconfigCmd = &cobra.Command{
 				return "", err
 			}
 			return fmt.Sprintf("Hypershift %s kubeconfig saved to: %s", hsKCChoice, dest), nil
-		}, func(_ string, message string) error {
-			fmt.Println(message)
-			return nil
-		}, false)
+		}, printKubeconfigResult, false)
 	},
 }
 

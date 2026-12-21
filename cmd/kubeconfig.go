@@ -95,10 +95,7 @@ verify the host against ~/.ssh/known_hosts instead.`,
 				return "", err
 			}
 			return fmt.Sprintf("Kubeconfig saved to: %s", dest), nil
-		}, func(_ string, message string) error {
-			fmt.Println(message)
-			return nil
-		}, false)
+		}, printKubeconfigResult, false)
 	},
 }
 

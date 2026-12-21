@@ -2,6 +2,32 @@
 
 `--env` is required except on `list`, `health`, `version`, `config`, and `completion`. `--owner` and `--email` fall back to `default_owner` / `default_email` in config. On an interactive TTY, missing `--owner`, `--email`, and `--ocp-tag` (where that flag applies) are prompted instead of a hard error. All `SUCCULENT_*` environment variables are listed in [Configuration](configuration.md).
 
+## Exit Codes and JSON Errors
+
+The CLI uses a small set of documented exit codes so scripts can branch on the
+failure type:
+
+| Code | Meaning |
+|------|---------|
+| 0 | Success |
+| 1 | Generic/runtime failure |
+| 2 | Usage or validation error |
+| 3 | Environment or group not found |
+| 4 | Timeout / deadline exceeded |
+| 5 | Server rate limited |
+| 6 | Partial batch failure (some environments succeeded) |
+
+With `--output json`, an error is written to stderr as one JSON object and
+stdout stays clean:
+
+```json
+{"error":"not found: verify --env name exists (try: succulent-cli list)","code":"not_found","exit_code":3,"environment":"myenv"}
+```
+
+`code` is one of `usage_error`, `not_found`, `timeout`, `rate_limited`,
+`partial_failure`, or `error`. Batch commands still print their per-environment
+JSON array to stdout and exit 6 when only some targets fail.
+
 ## Environment Groups
 
 Define groups in `~/.config/succulent-cli/groups.yaml`, then inspect them with
@@ -42,6 +68,12 @@ batch, include `{env}` in `--dest` so each environment writes to a separate file
 | `--no-color` | `NO_COLOR` | `false` | Disable ANSI color in table output. Color is also off when stdout is not a TTY. |
 
 `--dial-timeout`, `--tls-handshake-timeout`, and `--cache-ttl` take Go durations with units (`5s`, `2m`); bare numbers such as `10` are rejected. The three timeouts must be greater than zero; `--cache-ttl 0` disables caching.
+
+With `--output json`, the kubeconfig commands (`sno kubeconfig`, `ztp kubeconfig`,
+`hypershift kubeconfig`, and `kubeconfig fetch`) print a `CommandResult` object
+for a single environment and an array of per-environment results for batch
+targets. Output from `ssh-keygen` and `scp` goes to stderr so stdout stays
+parseable.
 
 `--rate-limit` applies to every request the CLI makes, including retries and parallel `list` fetches. It is a token bucket that allows a burst of 3 requests and then paces at the configured rate, so a `list` over many environments no longer floods the service. Values above zero may be fractional (`0.5`); `0` turns pacing off.
 

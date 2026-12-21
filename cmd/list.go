@@ -75,7 +75,7 @@ func listBasic(ctx context.Context) error {
 
 func listDetailed(ctx context.Context) error {
 	if listConcurrency < 1 || listConcurrency > lib.MaxListConcurrency {
-		return fmt.Errorf("--concurrency must be between 1 and %d, got %d", lib.MaxListConcurrency, listConcurrency)
+		return usageErrorf("--concurrency must be between 1 and %d, got %d", lib.MaxListConcurrency, listConcurrency)
 	}
 
 	var cache *lib.Cache
@@ -131,7 +131,7 @@ func listDetailed(ctx context.Context) error {
 func filterDetails(details []lib.EnvironmentDetail, filter string) ([]lib.EnvironmentDetail, error) {
 	parts := strings.SplitN(filter, "=", 2)
 	if len(parts) != 2 {
-		return nil, fmt.Errorf("invalid filter format %q; expected key=value (e.g., status=active)", filter)
+		return nil, usageErrorf("invalid filter format %q; expected key=value (e.g., status=active)", filter)
 	}
 
 	key := strings.ToLower(parts[0])
@@ -152,7 +152,7 @@ func filterDetails(details []lib.EnvironmentDetail, filter string) ([]lib.Enviro
 		case "owner":
 			fieldVal = d.Owner
 		default:
-			return nil, fmt.Errorf("unknown filter key %q; valid keys: name, status, group, owner", key)
+			return nil, usageErrorf("unknown filter key %q; valid keys: name, status, group, owner", key)
 		}
 
 		if strings.EqualFold(fieldVal, val) {

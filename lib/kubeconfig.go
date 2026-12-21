@@ -72,7 +72,7 @@ func RemoveSSHHostKeyContext(ctx context.Context, ip string) error {
 	}
 
 	cmd := exec.CommandContext(ctx, "ssh-keygen", "-R", ip) // #nosec G204 -- ip is validated by validateIP
-	cmd.Stdout = os.Stdout
+	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
 
 	if err := cmd.Run(); err != nil {
@@ -98,7 +98,7 @@ func FetchKubeconfigContext(ctx context.Context, ip, user, password, remotePath,
 	}
 
 	cmd := buildSCPCommand(ctx, ip, user, password, remotePath, destPath, strictSSH)
-	cmd.Stdout = os.Stdout
+	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
 
 	if err := cmd.Run(); err != nil {

@@ -45,7 +45,7 @@ When stdin is a TTY, missing --owner, --email, and --ocp-tag are prompted instea
   succulent-cli reprovision --env myenv --email user@example.com --owner myuser --ocp-tag 4.18 --release-type ci --confirm`,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		if !dryRunReprovision && !confirmReprovision {
-			return fmt.Errorf("--confirm is required to reprovision an environment (use --dry-run to preview)")
+			return usageErrorf("--confirm is required to reprovision an environment (use --dry-run to preview)")
 		}
 		if err := validateProvisionWatchFlags(dryRunReprovision); err != nil {
 			return err
@@ -80,7 +80,7 @@ When stdin is a TTY, missing --owner, --email, and --ocp-tag are prompted instea
 		}
 
 		if submitTimeout <= 0 {
-			return fmt.Errorf("submit_timeout must be greater than 0 (got %s)", submitTimeout)
+			return usageErrorf("submit_timeout must be greater than 0 (got %s)", submitTimeout)
 		}
 
 		req := lib.ReprovisionRequest{
