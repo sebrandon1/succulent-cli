@@ -171,10 +171,7 @@ var ztpKubeconfigCmd = &cobra.Command{
 			}
 			warnIfNoProvisionedNodes(cmd.Context(), target, os.Stderr)
 			return fmt.Sprintf("ZTP %s kubeconfig saved to: %s", ztpKCChoice, dest), nil
-		}, func(_ string, message string) error {
-			fmt.Println(message)
-			return nil
-		}, false)
+		}, printKubeconfigResult, false)
 	},
 }
 
