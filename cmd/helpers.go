@@ -139,7 +139,7 @@ func saveKubeconfig(data []byte, dest, env, suffix string) (string, error) {
 		return "", fmt.Errorf("creating destination directory: %w", err)
 	}
 
-	if err := os.WriteFile(dest, data, 0o600); err != nil {
+	if err := lib.WriteFileAtomic(dest, data, 0o600); err != nil {
 		return "", fmt.Errorf("writing kubeconfig: %w", err)
 	}
 
