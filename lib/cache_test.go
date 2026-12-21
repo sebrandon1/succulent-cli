@@ -270,3 +270,82 @@ func TestCacheSaveFailureLogsWarning(t *testing.T) {
 		"testenv3": {Environment: "testenv3"},
 	})
 }
+
+func TestCacheServerIsolation(t *testing.T) {
+	dir := t.TempDir()
+
+	serverA := NewCacheForServer(dir, "https://succulent-a.example.com", time.Minute)
+	serverB := NewCacheForServer(dir, "https://succulent-b.example.com", time.Minute)
+
+	serverA.SetInfo("env1", &ClusterInfo{Environment: "env1", InstallerIP: "10.0.0.1"})
+	serverB.SetInfo("env1", &ClusterInfo{Environment: "env1", InstallerIP: "10.0.0.2"})
+	serverA.SetMultipleInfo(map[string]*ClusterInfo{
+		"env2": {Environment: "env2", InstallerIP: "10.0.0.3"},
+	})
+
+	if _, ok := serverB.GetInfo("env2"); ok {
+		t.Fatal("server B read an entry written only for server A")
+	}
+
+	gotA, ok := serverA.GetInfo("env1")
+	if !ok || gotA.InstallerIP != "10.0.0.1" {
+		t.Fatalf("server A cache = %+v, %v; want 10.0.0.1", gotA, ok)
+	}
+
+	gotB, ok := serverB.GetInfo("env1")
+	if !ok || gotB.InstallerIP != "10.0.0.2" {
+		t.Fatalf("server B cache = %+v, %v; want 10.0.0.2", gotB, ok)
+	}
+
+	// A legacy, unscoped cache must not see server-scoped entries, and a
+	// server-scoped cache must not see legacy entries.
+	legacy := NewCache(dir, time.Minute)
+	if _, ok := legacy.GetInfo("env1"); ok {
+		t.Fatal("legacy cache unexpectedly read a server-scoped entry")
+	}
+
+	legacy.SetInfo("legacy-env", &ClusterInfo{Environment: "legacy-env"})
+	if _, ok := serverA.GetInfo("legacy-env"); ok {
+		t.Fatal("server-scoped cache unexpectedly read a legacy entry")
+	}
+
+	// Invalidation is scoped to one server.
+	if err := serverA.InvalidateInfo("env1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := serverA.GetInfo("env1"); ok {
+		t.Fatal("server A entry still present after invalidation")
+	}
+	if _, ok := serverB.GetInfo("env1"); !ok {
+		t.Fatal("server B entry was invalidated by server A")
+	}
+}
+
+func TestNormalizeServerKey(t *testing.T) {
+	cases := map[string]string{
+		"https://Succulent.Example.com/":      "https://succulent.example.com",
+		"https://succulent.example.com":       "https://succulent.example.com",
+		"HTTPS://SUCCULENT.EXAMPLE.COM/path/": "https://succulent.example.com/path",
+		"succulent.example.com":               "succulent.example.com",
+		"://bad":                              "://bad",
+		"":                                    "",
+	}
+
+	for input, want := range cases {
+		if got := normalizeServerKey(input); got != want {
+			t.Errorf("normalizeServerKey(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestSplitCacheKey(t *testing.T) {
+	server, env := SplitCacheKey("https://succulent.example.com" + cacheKeySeparator + "env1")
+	if server != "https://succulent.example.com" || env != "env1" {
+		t.Fatalf("SplitCacheKey() = %q, %q", server, env)
+	}
+
+	server, env = SplitCacheKey("legacy-env")
+	if server != "" || env != "legacy-env" {
+		t.Fatalf("SplitCacheKey(legacy) = %q, %q", server, env)
+	}
+}

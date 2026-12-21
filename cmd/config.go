@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebrandon1/succulent-cli/lib"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"go.yaml.in/yaml/v3"
@@ -404,12 +405,18 @@ var cacheShowCmd = &cobra.Command{
 			return nil
 		}
 
-		fmt.Printf("%-20s %-20s %-20s %s\n", "Environment", "Installer IP", "Nodes", "Cached At")
-		fmt.Println(strings.Repeat("-", 80))
+		fmt.Printf("%-20s %-28s %-20s %-20s %s\n", "Environment", "Server", "Installer IP", "Nodes", "Cached At")
+		fmt.Println(strings.Repeat("-", 110))
 
-		for env, entry := range cache.Environments {
-			fmt.Printf("%-20s %-20s %-20d %s\n",
+		for key, entry := range cache.Environments {
+			server, env := lib.SplitCacheKey(key)
+			if server == "" {
+				server = "(legacy)"
+			}
+
+			fmt.Printf("%-20s %-28s %-20s %-20d %s\n",
 				env,
+				server,
 				entry.Info.InstallerIP,
 				entry.Info.NodeCount,
 				entry.FetchedAt)

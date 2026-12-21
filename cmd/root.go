@@ -181,7 +181,7 @@ func initSharedClient(ctx context.Context) error {
 		return err
 	}
 
-	sharedCache = lib.NewCache(configDir(), cacheTTL)
+	sharedCache = lib.NewCacheForServer(configDir(), succulentURL, cacheTTL)
 
 	return nil
 }
