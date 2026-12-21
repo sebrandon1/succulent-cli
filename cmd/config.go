@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -307,24 +308,19 @@ var configEditCmd = &cobra.Command{
 	Short: "Edit config file in $EDITOR",
 	Example: `  succulent-cli config edit
   EDITOR=vim succulent-cli config edit`,
-	RunE: func(_ *cobra.Command, _ []string) error {
+	RunE: func(cmd *cobra.Command, _ []string) error {
 		configPath := filepath.Join(configDir(), "config.yaml")
 
 		if _, err := os.Stat(configPath); os.IsNotExist(err) {
 			return fmt.Errorf("config file does not exist. Run 'succulent-cli config init' first")
 		}
 
-		editor := os.Getenv("EDITOR")
-		if editor == "" {
-			editor = "vi"
-		}
+		editorCmd := editorCommand(cmd.Context(), os.Getenv("EDITOR"), configPath)
+		editorCmd.Stdin = os.Stdin
+		editorCmd.Stdout = os.Stdout
+		editorCmd.Stderr = os.Stderr
 
-		cmd := exec.Command(editor, configPath) // #nosec G204 -- editor is $EDITOR or vi; path is the local config file
-		cmd.Stdin = os.Stdin
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-
-		if err := cmd.Run(); err != nil {
+		if err := editorCmd.Run(); err != nil {
 			return fmt.Errorf("editor exited with error: %w", err)
 		}
 
@@ -332,6 +328,19 @@ var configEditCmd = &cobra.Command{
 
 		return nil
 	},
+}
+
+// editorCommand builds the $EDITOR invocation. The editor value is interpreted
+// by the shell so entries such as "code -w" or "subl -w" work, matching git's
+// behavior. The config path is passed as a positional parameter, so spaces and
+// shell metacharacters in it are not re-parsed.
+func editorCommand(ctx context.Context, editor, configPath string) *exec.Cmd {
+	if editor == "" {
+		editor = "vi"
+	}
+
+	// #nosec G204 G702 -- $EDITOR is intentionally user-controlled, as it is for git.
+	return exec.CommandContext(ctx, "sh", "-c", editor+` "$@"`, "succulent-cli-editor", configPath)
 }
 
 var cacheCmd = &cobra.Command{

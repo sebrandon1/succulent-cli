@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -513,5 +514,26 @@ func TestConfigInitTemplateIncludesNewSettings(t *testing.T) {
 		if !strings.Contains(string(data), key) {
 			t.Errorf("Expected the config template to mention %s", key)
 		}
+	}
+}
+
+func TestEditorCommandWithArguments(t *testing.T) {
+	cmd := editorCommand(context.Background(), "echo --wait", "/tmp/a b/config.yaml")
+
+	output, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("editor command failed: %v", err)
+	}
+
+	if got, want := strings.TrimSpace(string(output)), "--wait /tmp/a b/config.yaml"; got != want {
+		t.Fatalf("editor command output = %q, want %q", got, want)
+	}
+}
+
+func TestEditorCommandDefaultsToVi(t *testing.T) {
+	cmd := editorCommand(context.Background(), "", "/tmp/config.yaml")
+
+	if len(cmd.Args) < 3 || !strings.Contains(cmd.Args[2], "vi") {
+		t.Fatalf("editor command args = %v, want vi invocation", cmd.Args)
 	}
 }

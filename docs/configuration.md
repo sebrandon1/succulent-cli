@@ -12,6 +12,8 @@ succulent-cli config cache show
 succulent-cli config cache clear
 ```
 
+`config edit` interprets `$EDITOR` with the shell, so editors that need flags work, for example `EDITOR="code -w"` or `EDITOR="subl -w"`. The config path is passed as a single argument, so paths with spaces are safe.
+
 ## Precedence
 
 CLI flags > environment variables > config file > defaults.
