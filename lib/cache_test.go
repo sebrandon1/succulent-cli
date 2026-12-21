@@ -270,3 +270,59 @@ func TestCacheSaveFailureLogsWarning(t *testing.T) {
 		"testenv3": {Environment: "testenv3"},
 	})
 }
+
+func TestCachedEnvironments(t *testing.T) {
+	cache := NewCache(t.TempDir(), time.Minute)
+	cache.SetInfo("env2", &ClusterInfo{Environment: "env2"})
+	cache.SetInfo("env1", &ClusterInfo{Environment: "env1"})
+	cache.SetInfo("not a valid env", &ClusterInfo{Environment: "not a valid env"})
+
+	got := cache.CachedEnvironments()
+	want := []string{"env1", "env2"}
+
+	if len(got) != len(want) {
+		t.Fatalf("CachedEnvironments() = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("CachedEnvironments() = %v, want %v", got, want)
+		}
+	}
+}
+
+func TestCachedEnvironmentsExpire(t *testing.T) {
+	cache := NewCache(t.TempDir(), time.Millisecond)
+	cache.SetInfo("env1", &ClusterInfo{Environment: "env1"})
+
+	time.Sleep(5 * time.Millisecond)
+
+	if got := cache.CachedEnvironments(); len(got) != 0 {
+		t.Fatalf("CachedEnvironments() = %v, want expired entries omitted", got)
+	}
+}
+
+func TestCachedEnvironmentsDisabled(t *testing.T) {
+	cache := NewCache(t.TempDir(), 0)
+	cache.SetInfo("env1", &ClusterInfo{Environment: "env1"})
+
+	if got := cache.CachedEnvironments(); got != nil {
+		t.Fatalf("CachedEnvironments() = %v, want nil when caching is disabled", got)
+	}
+}
+
+func TestCachedEnvironmentsStripsServerScope(t *testing.T) {
+	cache := NewCache(t.TempDir(), time.Minute)
+	cf := cache.load()
+	cf.Environments["https://succulent.example.com\x1fenv9"] = cachedInfoEntry{
+		Info:      &ClusterInfo{Environment: "env9"},
+		FetchedAt: time.Now(),
+	}
+	if err := cache.save(cf); err != nil {
+		t.Fatal(err)
+	}
+
+	got := cache.CachedEnvironments()
+	if len(got) != 1 || got[0] != "env9" {
+		t.Fatalf("CachedEnvironments() = %v, want [env9]", got)
+	}
+}
