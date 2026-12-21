@@ -95,8 +95,10 @@ succulent-cli get log --env myenv | tail -50
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--follow` | `false` | Stream new output until the playbook prints `PLAY RECAP`, or until you cancel |
+| `--tail` | all | Show only the last N lines; `0` shows no existing output. With `--follow`, prints the tail and then streams new output |
 
-Prints the environment's Ansible playbook log to stdout.
+Prints the environment's Ansible playbook log to stdout. Logs larger than 10MB
+stream normally; there is no response-size cap on log output.
 
 While a playbook is running, the service keeps the log open and streams output
 as Ansible writes it:
