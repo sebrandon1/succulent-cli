@@ -72,6 +72,22 @@ and `owner` filters need infoplan data and therefore fetch every environment.
 
 On a TTY, `list` colors status `active` (green), `partial` (yellow), and `empty` (gray). JSON output is never colored.
 
+### Live dashboard
+
+```bash
+succulent-cli list --watch
+succulent-cli list --watch --interval 5s --filter group=Lab1
+succulent-cli list --watch --output json
+```
+
+`--watch` refreshes the table until Ctrl-C. On a terminal it redraws in place
+and marks environments that changed since the previous refresh with `*`. When
+stdout is not a terminal, it prints the initial table and then only changed
+rows. `--output json` emits JSON Lines: one `snapshot` event per environment
+first, then `updated` events for changes. `--interval` sets the refresh period
+(default `10s`) and must be greater than zero. `--watch` requires the
+per-environment info fetch, so it cannot be combined with `--no-detail`.
+
 ## status
 
 ```bash

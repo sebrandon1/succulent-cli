@@ -53,7 +53,7 @@ Cobra CLI with a two-layer split like [go-quay](https://github.com/sebrandon1/go
 
 ```text
 succulent-cli
-├── list | watch | status | health
+├── list [--watch] | watch | status | health
 ├── get info | get log
 ├── reprovision | delete
 ├── sno provision | sno kubeconfig
