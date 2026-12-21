@@ -63,7 +63,11 @@ func (c *Client) ListEnvironmentsWithInfo(ctx context.Context, concurrency int, 
 
 		if cache != nil {
 			if cached, ok := cache.GetInfo(env.Name); ok {
-				fillDetail(&details[i], cached)
+				// Match the fresh path: an environment with no nodes stays
+				// "empty" and does not inherit owner/IP fields.
+				if len(cached.Nodes) > 0 {
+					fillDetail(&details[i], cached)
+				}
 				fetchedInfos[i] = cached
 				completed.Add(1)
 
@@ -146,6 +150,11 @@ func writeListProgress(mu *sync.Mutex, w io.Writer, done, total int) {
 }
 
 func fillDetail(d *EnvironmentDetail, info *ClusterInfo) {
+	if len(info.Nodes) == 0 {
+		d.Status = "empty"
+		return
+	}
+
 	d.InstallerIP = info.InstallerIP
 	d.NodeCount = len(info.Nodes)
 	d.CreationDate = info.CreationDate

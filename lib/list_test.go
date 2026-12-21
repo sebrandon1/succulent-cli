@@ -435,3 +435,80 @@ func TestListEnvironmentsWithInfoRejectsNonPositiveConcurrency(t *testing.T) {
 		}
 	}
 }
+
+func TestListEnvironmentsWithInfoEmptyCacheMatchesFresh(t *testing.T) {
+	mainPage := `<html><body><table>
+<tr><th colspan="3">Hosts TEST</th></tr>
+<tr><th>env1</th><th><button onclick="location.href='/infoplan/env1'">Info</button></th></tr>
+</table></body></html>`
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			_, _ = w.Write([]byte(mainPage))
+		case "/infoplan/env1":
+			_, _ = w.Write([]byte("<html><body><table></table></body></html>"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client := newTestClient(server.URL)
+	fresh, err := client.ListEnvironmentsWithInfo(context.Background(), 2, nil, io.Discard)
+	if err != nil {
+		t.Fatalf("fresh ListEnvironmentsWithInfo failed: %v", err)
+	}
+
+	cache := NewCache(t.TempDir(), time.Minute)
+	cache.SetInfo("env1", &ClusterInfo{Environment: "env1"})
+
+	cached, err := client.ListEnvironmentsWithInfo(context.Background(), 2, cache, io.Discard)
+	if err != nil {
+		t.Fatalf("cached ListEnvironmentsWithInfo failed: %v", err)
+	}
+
+	if len(fresh) != 1 || len(cached) != 1 {
+		t.Fatalf("fresh=%d cached=%d, want one environment each", len(fresh), len(cached))
+	}
+	if cached[0] != fresh[0] {
+		t.Fatalf("cached detail = %+v, fresh detail = %+v; want identical", cached[0], fresh[0])
+	}
+	if cached[0].Status != "empty" {
+		t.Fatalf("cached status = %q, want empty", cached[0].Status)
+	}
+
+	// A cache entry with nodes still fills the detail, matching a fresh fetch.
+	cache.SetInfo("env1", &ClusterInfo{
+		Environment:  "env1",
+		CreationDate: "2026-05-27 12:00 testowner",
+		Nodes: []NodeInfo{
+			{Name: "env1-installer", Status: StatusUp, IP: "192.168.1.100", NodeType: NodeTypeInstaller},
+			{Name: "env1-master-0", Status: StatusUp, IP: "192.168.1.101", NodeType: NodeTypeMaster},
+		},
+	})
+
+	withNodes, err := client.ListEnvironmentsWithInfo(context.Background(), 2, cache, io.Discard)
+	if err != nil {
+		t.Fatalf("cached ListEnvironmentsWithInfo with nodes failed: %v", err)
+	}
+	if withNodes[0].Status != "active" || withNodes[0].Owner != "testowner" || withNodes[0].NodesUp != 2 {
+		t.Fatalf("cached detail with nodes = %+v, want active/testowner/2 nodes up", withNodes[0])
+	}
+}
+
+func TestFillDetailEmptyNodes(t *testing.T) {
+	detail := EnvironmentDetail{Status: "empty"}
+	fillDetail(&detail, &ClusterInfo{
+		Environment:  "env1",
+		InstallerIP:  "192.168.1.100",
+		CreationDate: "2026-05-27 12:00 testowner",
+	})
+
+	if detail.Status != "empty" {
+		t.Errorf("status = %q, want empty", detail.Status)
+	}
+	if detail.Owner != "" || detail.InstallerIP != "" || detail.CreationDate != "" {
+		t.Errorf("empty environment inherited fields: %+v", detail)
+	}
+}
