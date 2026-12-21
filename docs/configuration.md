@@ -125,3 +125,8 @@ succulent-cli completion install --dry-run
 ```
 
 This writes a script under `~/.config/succulent-cli/completions/` and adds a source line to `~/.bashrc`, `~/.zshrc`, or `~/.config/fish/config.fish`.
+
+`--env` and environment/group positional arguments complete dynamically: the CLI
+asks the configured server for environment names with a short timeout, falls
+back to cached names when the server is unreachable, and reads group names from
+`groups.yaml`. Comma-separated `--env` values complete one segment at a time.

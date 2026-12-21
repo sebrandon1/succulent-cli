@@ -4,10 +4,16 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/sebrandon1/go-toolbox/jsonstore"
 )
+
+var cachedEnvNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]*$`)
 
 type cachedInfoEntry struct {
 	Info      *ClusterInfo `json:"info"`
@@ -126,6 +132,41 @@ func (c *Cache) InvalidateInfo(env string) error {
 		return fmt.Errorf("saving cache after invalidating %s: %w", env, err)
 	}
 	return nil
+}
+
+// CachedEnvironments returns the environment names with fresh entries in
+// this cache, sorted. Keys that include a server scope are reduced to their
+// environment name; keys that are not valid environment names are skipped.
+func (c *Cache) CachedEnvironments() []string {
+	if !c.cachingEnabled() {
+		return nil
+	}
+
+	cf := c.load()
+	seen := make(map[string]bool)
+	envs := make([]string, 0, len(cf.Environments))
+
+	for key, entry := range cf.Environments {
+		if time.Since(entry.FetchedAt) > c.ttl {
+			continue
+		}
+
+		name := key
+		if idx := strings.LastIndexFunc(key, unicode.IsControl); idx >= 0 {
+			name = key[idx+1:]
+		}
+
+		if !cachedEnvNamePattern.MatchString(name) || seen[name] {
+			continue
+		}
+
+		seen[name] = true
+		envs = append(envs, name)
+	}
+
+	sort.Strings(envs)
+
+	return envs
 }
 
 func (c *Cache) Clear() error {
