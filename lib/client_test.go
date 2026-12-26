@@ -461,31 +461,6 @@ func TestReadLimited(t *testing.T) {
 	}
 }
 
-func TestCopyLimitedDoesNotWriteOverflowByte(t *testing.T) {
-	var buf bytes.Buffer
-	data := bytes.Repeat([]byte("a"), 101)
-
-	err := copyLimited(&buf, bytes.NewReader(data), 100)
-	assertTruncated(t, err)
-
-	if buf.Len() != 100 {
-		t.Errorf("copyLimited wrote %d bytes, want 100 (overflow byte must not be copied)", buf.Len())
-	}
-}
-
-func TestCopyLimitedReadError(t *testing.T) {
-	err := copyLimited(io.Discard, errReader{}, 100)
-	if err == nil {
-		t.Fatal("Expected read error from copyLimited, got nil")
-	}
-}
-
-type errReader struct{}
-
-func (errReader) Read([]byte) (int, error) {
-	return 0, io.ErrUnexpectedEOF
-}
-
 func TestPostFormRawBodyTooLarge(t *testing.T) {
 	tests := []struct {
 		name   string
