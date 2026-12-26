@@ -346,6 +346,55 @@ func TestCacheShowCommand(t *testing.T) {
 	}
 }
 
+func TestCacheShowCommandShowsServer(t *testing.T) {
+	cleanup := setupTestConfigDir(t)
+	defer cleanup()
+
+	previousOutput := outputFormat
+	outputFormat = outputTable
+	t.Cleanup(func() { outputFormat = previousOutput })
+
+	cachePath := filepath.Join(configDir(), "cache.json")
+	cacheData := map[string]interface{}{
+		"environments": map[string]interface{}{
+			"https://succulent.example.com\x1fenv1": map[string]interface{}{
+				"info": map[string]interface{}{
+					"environment":  "env1",
+					"installer_ip": "192.168.1.100",
+					"node_count":   3,
+				},
+				"fetched_at": "2026-08-12T10:00:00Z",
+			},
+			"legacy-env": map[string]interface{}{
+				"info": map[string]interface{}{
+					"environment": "legacy-env",
+				},
+				"fetched_at": "2026-08-12T10:00:00Z",
+			},
+		},
+	}
+
+	data, err := json.Marshal(cacheData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cachePath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout := captureCommandStdout(t)
+	if err := cacheShowCmd.RunE(nil, nil); err != nil {
+		t.Fatalf("cacheShowCmd failed: %v", err)
+	}
+
+	output := stdout()
+	for _, want := range []string{"env1", "https://succulent.example.com", "legacy-env", "(legacy)"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("cache show output missing %q:\n%s", want, output)
+		}
+	}
+}
+
 func TestCacheShowCommandEmpty(t *testing.T) {
 	cleanup := setupTestConfigDir(t)
 	defer cleanup()

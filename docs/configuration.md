@@ -51,7 +51,7 @@ Viper reads `SUCCULENT_` plus the uppercase config key. These are the variables 
 
 `--timeout` is a whole number of seconds, matching its historical form. `--dial-timeout` and `--tls-handshake-timeout` take Go durations with units (`5s`, `1m`); bare numbers such as `10` are rejected. All three must be greater than zero: the transport replaces a zero value with its own default rather than disabling the limit. `get log --follow` ignores the overall timeout.
 
-`cache_ttl` accepts a Go duration (`30s`, `2m`, `1h`); bare numbers such as `60` are rejected. A TTL of `0` disables cache reads and writes entirely, which is useful for CI; negative TTLs are rejected. `list --no-cache` and `get info --no-cache` bypass the cache for a single run regardless of the TTL.
+`cache_ttl` accepts a Go duration (`30s`, `2m`, `1h`); bare numbers such as `60` are rejected. A TTL of `0` disables cache reads and writes entirely, which is useful for CI; negative TTLs are rejected. `list --no-cache` and `get info --no-cache` bypass the cache for a single run regardless of the TTL. Cache entries are keyed by server URL and environment name, so switching `--url` never reuses another instance's data; `config cache show` displays the server for each entry.
 
 `rate_limit` is a decimal number of requests per second (`2`, `0.5`). Every request the CLI makes draws from one token bucket with a burst of 3, including retries and the parallel info fetches behind `list`, which keeps the service's web worker pool from being exhausted. A value of `0` disables pacing; negative values are rejected.
 
