@@ -43,6 +43,12 @@ batch, include `{env}` in `--dest` so each environment writes to a separate file
 
 `--dial-timeout`, `--tls-handshake-timeout`, and `--cache-ttl` take Go durations with units (`5s`, `2m`); bare numbers such as `10` are rejected. The three timeouts must be greater than zero; `--cache-ttl 0` disables caching.
 
+With `--output json`, the kubeconfig commands (`sno kubeconfig`, `ztp kubeconfig`,
+`hypershift kubeconfig`, and `kubeconfig fetch`) print a `CommandResult` object
+for a single environment and an array of per-environment results for batch
+targets. Output from `ssh-keygen` and `scp` goes to stderr so stdout stays
+parseable.
+
 `--rate-limit` applies to every request the CLI makes, including retries and parallel `list` fetches. It is a token bucket that allows a burst of 3 requests and then paces at the configured rate, so a `list` over many environments no longer floods the service. Values above zero may be fractional (`0.5`); `0` turns pacing off.
 
 ## list

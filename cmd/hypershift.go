@@ -137,10 +137,7 @@ var hsKubeconfigCmd = &cobra.Command{
 				return "", err
 			}
 			return fmt.Sprintf("Hypershift %s kubeconfig saved to: %s", hsKCChoice, dest), nil
-		}, func(_ string, message string) error {
-			fmt.Println(message)
-			return nil
-		}, false)
+		}, printKubeconfigResult, false)
 	},
 }
 
