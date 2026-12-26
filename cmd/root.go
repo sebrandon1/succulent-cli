@@ -393,6 +393,8 @@ func init() {
 	rootCmd.AddCommand(kubeconfigCmd)
 	rootCmd.AddCommand(snoCmd)
 
+	registerDynamicCompletion()
+
 	getCmd.AddCommand(logCmd)
 	getCmd.AddCommand(infoCmd)
 
