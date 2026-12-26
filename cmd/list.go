@@ -51,10 +51,10 @@ For complex filtering, use --output json and pipe to jq:
 
 		if listNoDetail {
 			if filterKey == "status" || filterKey == "owner" {
-				return fmt.Errorf("--filter %s requires environment details; remove --no-detail", filterKey)
+				return usageErrorf("--filter %s requires environment details; remove --no-detail", filterKey)
 			}
 			if listSortBy == "status" || listSortBy == "nodes-up" {
-				return fmt.Errorf("--sort %s requires environment details; remove --no-detail", listSortBy)
+				return usageErrorf("--sort %s requires environment details; remove --no-detail", listSortBy)
 			}
 
 			return listBasic(ctx, filterKey, filterValue)
@@ -73,7 +73,7 @@ func parseListFilter(filter string) (string, string, error) {
 
 	parts := strings.SplitN(filter, "=", 2)
 	if len(parts) != 2 {
-		return "", "", fmt.Errorf("invalid filter format %q; expected key=value (e.g., status=active)", filter)
+		return "", "", usageErrorf("invalid filter format %q; expected key=value (e.g., status=active)", filter)
 	}
 
 	key := strings.ToLower(parts[0])
@@ -83,7 +83,7 @@ func parseListFilter(filter string) (string, string, error) {
 	case "name", "status", "group", "owner":
 		return key, value, nil
 	default:
-		return "", "", fmt.Errorf("unknown filter key %q; valid keys: name, status, group, owner", key)
+		return "", "", usageErrorf("unknown filter key %q; valid keys: name, status, group, owner", key)
 	}
 }
 
@@ -92,7 +92,7 @@ func validateListSort(sortBy string) error {
 	case "name", "status", "group", "nodes-up":
 		return nil
 	default:
-		return fmt.Errorf("invalid --sort %q: must be name, status, group, or nodes-up", sortBy)
+		return usageErrorf("invalid --sort %q: must be name, status, group, or nodes-up", sortBy)
 	}
 }
 
@@ -172,7 +172,7 @@ func listDetailsForFilter(ctx context.Context, envs []lib.EnvironmentInfo, filte
 
 func listDetailed(ctx context.Context, filterKey, filterValue string) error {
 	if listConcurrency < 1 || listConcurrency > lib.MaxListConcurrency {
-		return fmt.Errorf("--concurrency must be between 1 and %d, got %d", lib.MaxListConcurrency, listConcurrency)
+		return usageErrorf("--concurrency must be between 1 and %d, got %d", lib.MaxListConcurrency, listConcurrency)
 	}
 
 	var cache *lib.Cache
