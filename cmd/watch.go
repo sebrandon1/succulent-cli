@@ -41,7 +41,7 @@ func addProvisionWatchFlags(cmd *cobra.Command) {
 
 func validatePollInterval(pollIntervalSecs int) error {
 	if pollIntervalSecs < 0 || (pollIntervalSecs > 0 && pollIntervalSecs < minPollIntervalSecs) {
-		return fmt.Errorf("--poll-interval must be 0 (adaptive) or at least %d seconds", minPollIntervalSecs)
+		return usageErrorf("--poll-interval must be 0 (adaptive) or at least %d seconds", minPollIntervalSecs)
 	}
 	return nil
 }
@@ -52,7 +52,7 @@ func validateWatchEnvType(watchType string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("--type must be one of %s", strings.Join(watchEnvTypes, ", "))
+	return usageErrorf("--type must be one of %s", strings.Join(watchEnvTypes, ", "))
 }
 
 func validateProvisionWatchFlags(dryRun bool) error {
@@ -60,10 +60,10 @@ func validateProvisionWatchFlags(dryRun bool) error {
 		return nil
 	}
 	if dryRun {
-		return fmt.Errorf("--watch cannot be used with --dry-run")
+		return usageErrorf("--watch cannot be used with --dry-run")
 	}
 	if provisionWaitMinutes <= 0 {
-		return fmt.Errorf("--max-wait must be greater than zero")
+		return usageErrorf("--max-wait must be greater than zero")
 	}
 	if err := validatePollInterval(provisionPollIntervalSecs); err != nil {
 		return err

@@ -59,7 +59,11 @@ var configGroupsShowCmd = &cobra.Command{
 		}
 		members, ok := groups[args[0]]
 		if !ok {
-			return fmt.Errorf("environment group %q not found in %s", args[0], filepath.Join(configDir(), environmentGroupsFile))
+			return &CLIError{
+				Code:     "not_found",
+				ExitCode: ExitNotFound,
+				Err:      fmt.Errorf("environment group %q not found in %s", args[0], filepath.Join(configDir(), environmentGroupsFile)),
+			}
 		}
 
 		fmt.Printf("%s:\n", args[0])
@@ -194,7 +198,7 @@ func environmentDestination(dest, target string, targets []string) (string, erro
 
 func validateBatchDestination(dest string, targets []string) error {
 	if dest != "" && len(targets) > 1 && !strings.Contains(dest, "{env}") {
-		return fmt.Errorf("--dest must include {env} when using multiple environments (for example: ./kubeconfigs/{env}.yaml)")
+		return usageErrorf("--dest must include {env} when using multiple environments (for example: ./kubeconfigs/{env}.yaml)")
 	}
 	return nil
 }
@@ -249,7 +253,19 @@ func runForEnvironmentTargets(action func(string) (string, error), singleResult 
 		}
 	}
 	if failures > 0 {
-		return fmt.Errorf("%d of %d environment operations failed", failures, len(targets))
+		if failures == len(targets) {
+			return &CLIError{
+				Code:     "error",
+				ExitCode: ExitFailure,
+				Err:      fmt.Errorf("%d of %d environment operations failed", failures, len(targets)),
+			}
+		}
+
+		return &CLIError{
+			Code:     "partial_failure",
+			ExitCode: ExitPartialFailure,
+			Err:      fmt.Errorf("%d of %d environment operations failed", failures, len(targets)),
+		}
 	}
 	return nil
 }

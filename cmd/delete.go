@@ -18,7 +18,7 @@ var deleteCmd = &cobra.Command{
 	Example: `  succulent-cli delete --env myenv --confirm`,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		if !dryRunDelete && !confirmDelete {
-			return fmt.Errorf("--confirm is required to delete an environment (use --dry-run to preview)")
+			return usageErrorf("--confirm is required to delete an environment (use --dry-run to preview)")
 		}
 
 		return runForEnvironmentTargets(func(target string) (string, error) {
