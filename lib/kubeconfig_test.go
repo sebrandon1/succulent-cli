@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -818,5 +820,146 @@ func TestFormatNodeSummary(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func writeFakeSCP(t *testing.T, script string) {
+	t.Helper()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "scp")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestFetchKubeconfigFailureLeavesDestination(t *testing.T) {
+	writeFakeSCP(t, "for last; do :; done\necho partial-garbage > \"$last\"\nexit 1\n")
+
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "kubeconfig")
+	if err := os.WriteFile(dest, []byte("GOOD-EXISTING"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	err := FetchKubeconfig("192.168.1.100", "root", "", "/remote/path", dest, false)
+	if err == nil || !strings.Contains(err.Error(), "scp failed") {
+		t.Fatalf("FetchKubeconfig() error = %v, want scp failure", err)
+	}
+
+	data, readErr := os.ReadFile(dest)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(data) != "GOOD-EXISTING" {
+		t.Fatalf("destination = %q, want original content", data)
+	}
+
+	entries, readErr := os.ReadDir(dir)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("directory has %d entries, want only the destination", len(entries))
+	}
+}
+
+func TestFetchKubeconfigInvalidDownloadLeavesDestination(t *testing.T) {
+	writeFakeSCP(t, "for last; do :; done\necho '<html>not a kubeconfig</html>' > \"$last\"\nexit 0\n")
+
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "kubeconfig")
+	if err := os.WriteFile(dest, []byte("GOOD-EXISTING"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	err := FetchKubeconfig("192.168.1.100", "root", "", "/remote/path", dest, false)
+	if err == nil || !strings.Contains(err.Error(), "invalid") {
+		t.Fatalf("FetchKubeconfig() error = %v, want validation failure", err)
+	}
+
+	data, readErr := os.ReadFile(dest)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(data) != "GOOD-EXISTING" {
+		t.Fatalf("destination = %q, want original content", data)
+	}
+}
+
+func TestFetchKubeconfigSuccessReplacesAndSetsMode(t *testing.T) {
+	valid := "apiVersion: v1\nkind: Config\nclusters: []\ncontexts: []\nusers: []\n"
+	writeFakeSCP(t, "for last; do :; done\ncat > $last <<'EOF'\n"+valid+"EOF\n")
+
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "kubeconfig")
+	if err := os.WriteFile(dest, []byte("OLD"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := FetchKubeconfig("192.168.1.100", "root", "", "/remote/path", dest, false); err != nil {
+		t.Fatalf("FetchKubeconfig() error = %v", err)
+	}
+
+	data, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != valid {
+		t.Fatalf("destination = %q, want downloaded kubeconfig", data)
+	}
+
+	info, err := os.Stat(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %o, want 600", info.Mode().Perm())
+	}
+}
+
+func TestWriteFileAtomicReplacesAndSetsMode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "kubeconfig")
+	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := WriteFileAtomic(path, []byte("new"), 0o600); err != nil {
+		t.Fatalf("WriteFileAtomic() error = %v", err)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "new" {
+		t.Fatalf("content = %q, want new", data)
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %o, want 600", info.Mode().Perm())
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("directory has %d entries, want only the destination", len(entries))
+	}
+}
+
+func TestWriteFileAtomicMissingDirectory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing", "kubeconfig")
+
+	if err := WriteFileAtomic(path, []byte("data"), 0o600); err == nil {
+		t.Fatal("WriteFileAtomic() error = nil, want a missing-directory error")
 	}
 }
