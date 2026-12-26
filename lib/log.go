@@ -27,7 +27,10 @@ func (c *Client) StreamLog(ctx context.Context, env string, w io.Writer) error {
 	defer resp.Body.Close()
 
 	counted := &countingWriter{w: w}
-	if err := copyLimited(counted, resp.Body, MaxResponseSize); err != nil {
+	// The log is streamed straight to the caller, so the response size cap
+	// used for buffered API responses does not apply. A multi-hour ZTP log
+	// can legitimately exceed MaxResponseSize.
+	if _, err := io.Copy(counted, resp.Body); err != nil {
 		if counted.n > 0 && isTimeout(err) {
 			return ErrLogStillStreaming
 		}
@@ -38,6 +41,85 @@ func (c *Client) StreamLog(ctx context.Context, env string, w io.Writer) error {
 	return nil
 }
 
+// TailLog writes the last tailLines lines of the environment's log to w and
+// returns the number of bytes consumed. If the log is still streaming, it
+// writes the tail of what arrived and returns ErrLogStillStreaming.
+func (c *Client) TailLog(ctx context.Context, env string, w io.Writer, tailLines int) (int64, error) {
+	if tailLines < 0 {
+		return 0, fmt.Errorf("tail line count must not be negative")
+	}
+
+	resp, err := c.getRaw(ctx, c.endpointURL(endpointLog, env))
+	if err != nil {
+		return 0, fmt.Errorf("failed to fetch log for %s: %w", env, err)
+	}
+	defer resp.Body.Close()
+
+	tail := &tailBuffer{maxLines: tailLines}
+	counted := &countingWriter{w: tail}
+	_, copyErr := io.Copy(counted, resp.Body)
+
+	if _, err := io.Copy(w, bytes.NewReader(tail.Bytes())); err != nil {
+		return counted.n, fmt.Errorf("error writing log tail: %w", err)
+	}
+
+	if copyErr != nil {
+		if counted.n > 0 && isTimeout(copyErr) {
+			return counted.n, ErrLogStillStreaming
+		}
+
+		return counted.n, fmt.Errorf("error streaming log: %w", copyErr)
+	}
+
+	return counted.n, nil
+}
+
+// tailBuffer keeps enough trailing output to render the last maxLines lines,
+// including a trailing partial line. A maxLines of zero discards everything.
+type tailBuffer struct {
+	maxLines int
+	lines    []string
+	partial  []byte
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	if t.maxLines == 0 {
+		return len(p), nil
+	}
+
+	t.partial = append(t.partial, p...)
+	for {
+		newline := bytes.IndexByte(t.partial, '\n')
+		if newline < 0 {
+			break
+		}
+
+		t.lines = append(t.lines, string(t.partial[:newline+1]))
+		if len(t.lines) > t.maxLines {
+			t.lines = t.lines[len(t.lines)-t.maxLines:]
+		}
+		t.partial = t.partial[newline+1:]
+	}
+
+	return len(p), nil
+}
+
+func (t *tailBuffer) Bytes() []byte {
+	lines := t.lines
+	// A trailing partial line counts as one of the requested lines, so leave
+	// room for it when the complete-line buffer is full.
+	if len(t.partial) > 0 && len(lines) == t.maxLines {
+		lines = lines[1:]
+	}
+
+	var out []byte
+	for _, line := range lines {
+		out = append(out, line...)
+	}
+
+	return append(out, t.partial...)
+}
+
 // FollowLog writes the log as the service streams it and returns once Ansible
 // prints its play recap or the context is canceled.
 //
@@ -46,13 +128,22 @@ func (c *Client) StreamLog(ctx context.Context, env string, w io.Writer) error {
 // the connection ends early, FollowLog reconnects after pollInterval, skips
 // the output it already wrote, and continues.
 func (c *Client) FollowLog(ctx context.Context, env string, w io.Writer, pollInterval time.Duration) error {
+	return c.followLog(ctx, env, w, pollInterval, 0)
+}
+
+// FollowLogFrom is FollowLog starting at a byte offset, used after TailLog has
+// already printed the existing output.
+func (c *Client) FollowLogFrom(ctx context.Context, env string, w io.Writer, pollInterval time.Duration, offset int64) error {
+	return c.followLog(ctx, env, w, pollInterval, offset)
+}
+
+func (c *Client) followLog(ctx context.Context, env string, w io.Writer, pollInterval time.Duration, offset int64) error {
 	if pollInterval <= 0 {
 		return fmt.Errorf("log poll interval must be positive")
 	}
 
 	stream := c.WithTimeout(0)
 
-	var offset int64
 	var previousTail []byte
 	failures := 0
 
