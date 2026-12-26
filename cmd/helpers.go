@@ -55,6 +55,12 @@ func printResult(result CommandResult, format string) error {
 	return nil
 }
 
+// printKubeconfigResult is the single-environment result callback shared by
+// the kubeconfig commands.
+func printKubeconfigResult(environment, message string) error {
+	return printResult(CommandResult{Status: "success", Environment: environment, Message: message}, outputFormat)
+}
+
 const (
 	errOwnerRequired  = "--owner is required (or set default_owner in config); try: succulent-cli config init"
 	errEmailRequired  = "--email is required (or set default_email in config); try: succulent-cli config init"
