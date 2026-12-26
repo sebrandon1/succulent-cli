@@ -5,11 +5,15 @@ import (
 	"log/slog"
 	"net/url"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/sebrandon1/go-toolbox/jsonstore"
 )
+
+var cachedEnvNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]*$`)
 
 // cacheKeySeparator joins the server identity and environment name in a cache
 // key. It is an ASCII control character, so it cannot appear in a URL or in a
@@ -184,6 +188,37 @@ func (c *Cache) InvalidateInfo(env string) error {
 		return fmt.Errorf("saving cache after invalidating %s: %w", env, err)
 	}
 	return nil
+}
+
+// CachedEnvironments returns the environment names with fresh entries in
+// this cache, sorted. Server-scoped keys are reduced to their environment
+// name; keys that are not valid environment names are skipped.
+func (c *Cache) CachedEnvironments() []string {
+	if !c.cachingEnabled() {
+		return nil
+	}
+
+	cf := c.load()
+	seen := make(map[string]bool)
+	envs := make([]string, 0, len(cf.Environments))
+
+	for key, entry := range cf.Environments {
+		if time.Since(entry.FetchedAt) > c.ttl {
+			continue
+		}
+
+		_, name := SplitCacheKey(key)
+		if !cachedEnvNamePattern.MatchString(name) || seen[name] {
+			continue
+		}
+
+		seen[name] = true
+		envs = append(envs, name)
+	}
+
+	sort.Strings(envs)
+
+	return envs
 }
 
 func (c *Cache) Clear() error {
