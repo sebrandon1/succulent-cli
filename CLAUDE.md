@@ -59,6 +59,7 @@ succulent-cli
 ├── sno provision | sno kubeconfig
 ├── ztp provision | ztp kubeconfig
 ├── hypershift provision | hypershift kubeconfig
+├── up sno | up ztp | up hypershift | up mno
 ├── kubeconfig fetch
 ├── config show | path | init | set | edit | groups | history | cache
 ├── completion install
