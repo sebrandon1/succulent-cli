@@ -35,13 +35,33 @@ func (c *Client) ListEnvironments(ctx context.Context) ([]EnvironmentInfo, error
 	return parseEnvironmentList(bytes.NewReader(data))
 }
 
-func (c *Client) ListEnvironmentsWithInfo(ctx context.Context, concurrency int, cache *Cache, w io.Writer) ([]EnvironmentDetail, error) {
+func validateListConcurrency(concurrency int) error {
 	if concurrency < 1 || concurrency > MaxListConcurrency {
-		return nil, fmt.Errorf("concurrency must be between 1 and %d, got %d", MaxListConcurrency, concurrency)
+		return fmt.Errorf("concurrency must be between 1 and %d, got %d", MaxListConcurrency, concurrency)
+	}
+
+	return nil
+}
+
+func (c *Client) ListEnvironmentsWithInfo(ctx context.Context, concurrency int, cache *Cache, w io.Writer) ([]EnvironmentDetail, error) {
+	if err := validateListConcurrency(concurrency); err != nil {
+		return nil, err
 	}
 
 	envs, err := c.ListEnvironments(ctx)
 	if err != nil {
+		return nil, err
+	}
+
+	return c.ListEnvironmentsWithInfoFor(ctx, envs, concurrency, cache, w)
+}
+
+// ListEnvironmentsWithInfoFor fetches infoplan details for the given
+// environments. Callers that already have the environment list (for example,
+// after filtering by name or group) use this to avoid re-fetching the main
+// page and to keep the progress total scoped to the filtered set.
+func (c *Client) ListEnvironmentsWithInfoFor(ctx context.Context, envs []EnvironmentInfo, concurrency int, cache *Cache, w io.Writer) ([]EnvironmentDetail, error) {
+	if err := validateListConcurrency(concurrency); err != nil {
 		return nil, err
 	}
 
